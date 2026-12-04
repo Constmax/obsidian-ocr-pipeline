@@ -29,7 +29,7 @@ from ocrmypdf_paddle import apple, runtime
 from ocrmypdf_paddle.hocr import render_page
 from ocrmypdf_paddle.ordering import order_lines
 
-__version__ = "0.5.0"
+__version__ = "0.9.0"
 
 log = logging.getLogger(__name__)
 

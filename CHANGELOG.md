@@ -5,7 +5,12 @@ CLIs it runs. Versions are git tags without a `v` prefix; the GitHub release
 of each tag carries `main.js`, `manifest.json`, `styles.css` and a zip of the
 plugin folder.
 
-## Unreleased
+## 0.9.0 (release candidate)
+
+The release candidate for the small circle: test it in a fresh macOS user
+account, report what breaks; 1.0.0 follows that feedback (tracking issue
+#234). Includes everything listed under 0.5.0, which was never published as
+a GitHub release.
 
 ### Changed
 
@@ -45,10 +50,9 @@ plugin folder.
   (text layer only, page-rewriting flags refused, a PDF whose pages all have
   text refused); `--text-only` alone is a usage error (#263).
 
-## 0.5.0 (preview)
+## 0.5.0 (preview, not published)
 
-First release. A preview for testing; 0.9.0 is the release candidate for the
-small circle, 1.0.0 follows its feedback (tracking issue #234).
+First version number after the split; tagged in the code only.
 
 ### Plugin
 
