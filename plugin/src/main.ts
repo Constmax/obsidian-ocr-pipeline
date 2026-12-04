@@ -49,7 +49,8 @@ export default class OcrTextLayerPlugin extends Plugin {
 	private async checkCliVersion(): Promise<void> {
 		if (!Platform.isDesktopApp) return;
 		const problem = versionProblem(this.manifest.version, await cliVersionHere(this.app));
-		if (problem !== null) noticeWithLinks(problem);
+		// Stays until clicked: it comes while the vault is still loading.
+		if (problem !== null) noticeWithLinks(problem, 0);
 	}
 
 	onunload(): void {

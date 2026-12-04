@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 
-import { CONTRACT_VERSION, cliVersion, versionProblem, type SpawnFunction } from "../src/cli.ts";
+import { CONTRACT_VERSION, VERSION_LINE, cliVersion, versionProblem, type SpawnFunction } from "../src/cli.ts";
 
 const contract = JSON.parse(
 	readFileSync(new URL("../../contracts/cli-contract.json", import.meta.url), "utf8"),
@@ -39,6 +39,10 @@ test("the plugin's contract version is the one in contracts/cli-contract.json", 
 	assert.equal(CONTRACT_VERSION, contract.contractVersion);
 });
 
+test("the plugin parses the version line with the contract's pattern", () => {
+	assert.equal(VERSION_LINE.source, contract.stage1.version.pattern);
+});
+
 test("cliVersion runs the contract's args and reads version, contract and commit", async () => {
 	const { spawn, calls } = fakeSpawn("reprocess-raw 0.5.0 (contract 1, commit 1bdec14)\n", 0);
 	const found = await cliVersion("/bin/reprocess-raw", "/vault", spawn);
@@ -51,6 +55,10 @@ test("a CLI without --version is reported as older, a missing CLI as missing", a
 	assert.deepEqual(await cliVersion("/bin/reprocess-raw", "/vault", old.spawn), { kind: "unknown" });
 	const missing = fakeSpawn("", null, Object.assign(new Error("spawn reprocess-raw ENOENT"), { code: "ENOENT" }));
 	assert.deepEqual(await cliVersion("reprocess-raw", "/vault", missing.spawn), { kind: "missing" });
+	// No exit code (a killed or unstartable CLI) says nothing about its version.
+	const killed = fakeSpawn("", null);
+	assert.deepEqual(await cliVersion("reprocess-raw", "/vault", killed.spawn), { kind: "unchecked" });
+	assert.equal(versionProblem("0.5.0", { kind: "unchecked" }), null);
 });
 
 test("versionProblem is silent when versions match or the CLI is missing", () => {

@@ -31,7 +31,7 @@ export function cliVersionHere(app: App): Promise<CliVersion> {
 }
 
 /** A Notice whose URLs are links, e.g. the installation docs in a failure. */
-export function noticeWithLinks(message: string): void {
+export function noticeWithLinks(message: string, durationMs?: number): void {
 	const fragment = createFragment();
 	let last = 0;
 	for (const match of message.matchAll(/https:\/\/[^\s)]*[^\s).,]/g)) {
@@ -40,7 +40,7 @@ export function noticeWithLinks(message: string): void {
 		last = match.index + match[0].length;
 	}
 	fragment.appendText(message.slice(last));
-	new Notice(fragment);
+	new Notice(fragment, durationMs);
 }
 
 /** Hidden vault folder where `--keep-original` leaves a replaced PDF until it is trashed. */

@@ -301,12 +301,14 @@ export async function checkEngine(
 export const CONTRACT_VERSION = 1;
 
 /** The one stdout line of `reprocess-raw --version` (contract: stage1.version). */
-const VERSION_LINE = /^reprocess-raw (\S+) \(contract (\d+), commit (\S+)\)$/;
+export const VERSION_LINE = /^reprocess-raw (\S+) \(contract (\d+), commit (\S+)\)$/;
 
 export type CliVersion =
 	| { kind: "version"; version: string; contract: number; commit: string }
-	/** The CLI ran but printed no version line: older than #225. */
+	/** The CLI exited without a version line: older than #225. */
 	| { kind: "unknown" }
+	/** No answer (timeout, signal, spawn error other than ENOENT): not judged. */
+	| { kind: "unchecked" }
 	/** The CLI could not be started. */
 	| { kind: "missing" };
 
@@ -335,18 +337,20 @@ export async function cliVersion(
 			return { kind: "version", version: match[1] ?? "", contract: Number(match[2]), commit: match[3] ?? "" };
 		}
 	}
-	return { kind: "unknown" };
+	return result.code === null ? { kind: "unchecked" } : { kind: "unknown" };
 }
 
 const SETUP_HINT = "Run ./setup.sh in the obsidian-ocr-pipeline checkout of the same version.";
 
 /**
  * The notice for CLIs that do not match this plugin, or null. A missing CLI
- * stays silent here: the installation check and every run already report it.
+ * stays silent here: the installation check and every run already report it;
+ * so does a CLI that did not answer, which says nothing about its version.
  */
 export function versionProblem(pluginVersion: string, found: CliVersion): string | null {
 	switch (found.kind) {
 		case "missing":
+		case "unchecked":
 			return null;
 		case "unknown":
 			return `OCR Text Layer: The installed CLIs are older than the plugin (${pluginVersion}). ${SETUP_HINT}`;
