@@ -17,13 +17,15 @@ import {
 	DEFAULT_OCR_SETTINGS,
 	DESKTOP_ONLY_MESSAGE,
 	OCR_ENGINES,
-	COPY_LOCATIONS,
+	SAVE_RESULTS,
 	isOcrEngine,
-	isCopyLocation,
+	isSaveResult,
 	normalizeCopyFolder,
 	suggestCopyFolders,
 	type OcrEngine,
-	type CopyLocation,
+	type SaveResult,
+	saveResultOf,
+	withSaveResult,
 	type OcrSettings,
 } from "./ocr-settings.ts";
 
@@ -39,10 +41,11 @@ const ENGINE_LABELS: Record<OcrEngine, string> = {
 	paddle: "Apple Vision + RapidOCR (Paddle fast)",
 };
 
-/** One label per copy location; the Record type rejects extra locations. */
-const LOCATION_LABELS: Record<CopyLocation, string> = {
-	beside: "Next to the original",
-	folder: "In the copy folder",
+/** One label per Save result choice; the Record type rejects extra choices. */
+export const SAVE_RESULT_LABELS: Record<SaveResult, string> = {
+	replace: "Replace the original",
+	beside: "Copy next to the original",
+	folder: "Copy into the copy folder",
 };
 
 /** Suggests the vault's folders under the copy folder field as the user types. */
@@ -128,16 +131,18 @@ export class SettingsTab extends PluginSettingTab {
 
 		group.addSetting((setting) => {
 			setting
-				.setName("Copy location")
+				.setName("Save result")
 				.setDesc(
-					"Where \"Add OCR text layer to a copy\" saves <name>-ocr.pdf. The original " +
-						"stays unchanged, and an existing file is never overwritten.",
+					"Replace the original keeps the PDF's path and links; the old file goes to " +
+						"the trash. The copy choices leave the original unchanged and save " +
+						"<name>-ocr.pdf; an existing file is never overwritten. The ribbon button " +
+						"and the toggle command switch between replacing and the last copy choice.",
 				)
 				.addDropdown((d) => {
-					for (const location of COPY_LOCATIONS) d.addOption(location, LOCATION_LABELS[location]);
-					d.setValue(this.plugin.settings.copyLocation).onChange(async (value) => {
-						if (!isCopyLocation(value)) return;
-						this.plugin.settings.copyLocation = value;
+					for (const result of SAVE_RESULTS) d.addOption(result, SAVE_RESULT_LABELS[result]);
+					d.setValue(saveResultOf(this.plugin.settings)).onChange(async (value) => {
+						if (!isSaveResult(value)) return;
+						this.plugin.settings = withSaveResult(this.plugin.settings, value);
 						await this.plugin.saveSettings();
 						// Shows or hides the copy folder setting.
 						this.display();

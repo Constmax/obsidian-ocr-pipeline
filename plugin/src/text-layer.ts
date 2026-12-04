@@ -1,11 +1,10 @@
-// "Add OCR text layer": the plugin's action, behind the PDF file menu and
-// the command, and its sibling "Add OCR text layer to a copy". Runs
-// `reprocess-raw` through the OcrRunController with the saved OCR
-// settings. "Add OCR text layer" runs `--in-place`, so the PDF keeps its path
-// and every link to it (#180). The CLI replaces the file only
+// "Add OCR text layer": the plugin's one action, behind the PDF file menu and
+// the command. Runs `reprocess-raw` through the OcrRunController with the
+// saved OCR settings. On the original (Save result = replace) it runs
+// `--in-place`, so the PDF keeps its path and every link to it (#180). The CLI replaces the file only
 // after all checks passed, in one rename; on failure or cancellation it stays
 // as it was. The replaced file is kept (`--keep-original`) and moved to the
-// trash, so every run can be undone. The copy action runs
+// trash, so every run can be undone. A copy run
 // `--output <name>-ocr.pdf --text-only` instead, beside the original or in the
 // copy folder as the settings say: the original is never written, and an
 // existing file is never overwritten.

@@ -188,7 +188,7 @@ For shell callers who want to keep the original. The same checks run, but the so
 - Hard links were verified inside iCloud Drive vaults (`~/Documents` and the Obsidian iCloud container). There is no `mv` fallback: on a filesystem without hard links, publication fails cleanly instead of accepting a check-then-rename race. macOS `mv -n` also exits 0 when it refuses to overwrite, so it cannot report that race.
 - `SIGKILL` cannot be trapped. If it lands between the hidden copy and its removal, a hidden `.<FILE>.XXXXXX` file can remain; it never carries the `.pdf` suffix. Cancel with `SIGTERM` to the process group first.
 
-`--text-only` gives `--output` the treatment of `--in-place`: it passes `pdf-combine --text-only`, rejects the flags that re-render pages (`--text-only adds only a text layer: <flag> is not allowed`), and refuses a PDF whose every page already has text before OCR. Without `--output` or `--in-place` it is a usage error (`--text-only needs --output or --in-place`). The plugin's "Add OCR text layer to a copy" runs `--output <copy> --text-only`.
+`--text-only` gives `--output` the treatment of `--in-place`: it passes `pdf-combine --text-only`, rejects the flags that re-render pages (`--text-only adds only a text layer: <flag> is not allowed`), and refuses a PDF whose every page already has text before OCR. Without `--output` or `--in-place` it is a usage error (`--text-only needs --output or --in-place`). The plugin runs `--output <copy> --text-only` when its setting Save result asks for a copy.
 
 ### Engine check: `--check-engine`
 

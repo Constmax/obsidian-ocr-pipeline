@@ -9,7 +9,7 @@ split-merged pages, leptonica rewriting `/tmp` paths on macOS).
 The plugin's "Add OCR text layer" runs `reprocess-raw --in-place
 --keep-original <path>` (`plugin/src/cli.ts`, `addTextLayer`) with the
 engine the user chose (`plugin/src/ocr-settings.ts`), or `reprocess-raw
---output <copy> --text-only` for its sibling "Add OCR text layer to a copy".
+--output <copy> --text-only` when the setting Save result asks for a copy.
 `--in-place` and `--text-only` pass
 `pdf-combine --text-only`: no `fix_mediabox`, no `gs_downscale`, no rotation or deskew,
 `--optimize 0`, no column split (#180). Every reprocess-raw run also passes

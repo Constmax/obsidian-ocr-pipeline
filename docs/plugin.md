@@ -1,8 +1,8 @@
 # Obsidian plugin: OCR Text Layer
 
-The plugin offers two actions: **Add OCR text layer** adds an invisible,
-searchable text layer to a scanned PDF in the vault, in place, and **Add OCR
-text layer to a copy** does the same to a new copy and leaves the original
+The plugin offers one action, **Add OCR text layer**: it adds an invisible,
+searchable text layer to a scanned PDF in the vault, in place or, as the
+setting **Save result** says, in a new copy that leaves the original
 unchanged. Plugin id `ocr-text-layer`, name "OCR Text Layer"; the code is in
 `plugin/`.
 
@@ -17,12 +17,14 @@ view.
 
 ## The action
 
-- **PDF file menu:** "Add OCR text layer" and "Add OCR text layer to a copy"
-  on every PDF.
+- **PDF file menu:** "Add OCR text layer" on every PDF; while Save result is
+  a copy choice the entry reads "Add OCR text layer to a copy".
 - **Command palette:** "OCR Text Layer: Add text layer to PDF" (command id
-  `add-text-layer`) and "OCR Text Layer: Add text layer to a copy of a PDF"
-  (`add-text-layer-to-copy`) ask for a PDF from the vault, then run the same
-  action.
+  `add-text-layer`) asks for a PDF from the vault, then runs the same action.
+- **Toggle:** a ribbon button and the command "OCR Text Layer: Switch between
+  replacing the PDF and making a copy" (`toggle-replace-or-copy`) switch Save
+  result between Replace the original and the last copy choice; a notice says
+  which is now active. The button's icon and tooltip show the current mode.
 
 Only PDFs are offered: `reprocess-raw` takes PDF input only (#100). One run at
 a time; a second request shows a notice instead.
@@ -43,12 +45,12 @@ success notice says so. If neither works, the notice names the path where the
 original stays. Afterwards the empty run folder is removed. Without a run
 folder the action does not start.
 
-**Add OCR text layer to a copy** runs `reprocess-raw <pdf> --output <copy>
---text-only` instead. The copy
+**Copy instead of replacing:** with Save result set to a copy choice, the
+action runs `reprocess-raw <pdf> --output <copy> --text-only` instead. The copy
 gets the same treatment as in-place (text layer only, a PDF whose pages all
 have text is refused, the B5 gate), but the original is never written and
 nothing goes to the trash. The copy is `<name>-ocr.pdf`, next to the original
-or in the copy folder (setting **Copy location**); when that name is taken, the next free one
+or in the copy folder; when that name is taken, the next free one
 (`<name>-ocr 2.pdf`, …), so an existing file is never overwritten. The copy
 folder is created when it is missing; if that fails, the action does not
 start. On failure or cancellation no copy is written. The success notice names
@@ -83,10 +85,12 @@ One tab, desktop only; Obsidian on mobile shows a desktop-only notice instead.
   then Apple Vision, then Tesseract (#198). `parseOcrSettings()` in
   `src/ocr-settings.ts` validates it on load: data from before this setting and
   an engine this version does not know fall back to Automatic.
-- **Copy location:** where *Add OCR text layer to a copy* saves the copy: Next
-  to the original (default) or In the copy folder. An unknown stored value
-  falls back to Next to the original.
-- **Copy folder** (shown with In the copy folder): a vault path, default
+- **Save result:** Replace the original (default), Copy next to the original,
+  or Copy into the copy folder. Stored as `replaceOriginal` (a non-boolean
+  falls back to true) and `copyLocation` (`beside` or `folder`, unknown falls
+  back to `beside`); Replace keeps `copyLocation`, so the toggle returns to the
+  last copy choice.
+- **Copy folder** (shown while the copy location is the copy folder): a vault path, default
   `OCR copies`. While typing, the field suggests the vault's visible folders
   whose path contains the text (path prefix matches first); a new path is
   allowed too. Outer slashes, empty and `.` segments are dropped; an empty
@@ -130,9 +134,12 @@ Obsidian), `npm run build`.
    that already has text everywhere → the run is refused and the PDF is
    unchanged.
 6. Start a run and **Cancel** → the notice says the PDF is unchanged.
-7. Right-click a scanned PDF → **Add OCR text layer to a copy** →
+7. Settings → **Save result** → Copy next to the original. Right-click a
+   scanned PDF → the entry reads **Add OCR text layer to a copy** →
    `<name>-ocr.pdf` appears beside it with selectable text, the original is
-   unchanged. Run it again → `<name>-ocr 2.pdf`.
-8. Settings → **Copy location** → In the copy folder → type part of an
+   unchanged. Run it again → `<name>-ocr 2.pdf`. Click the ribbon button →
+   the notice says Replace the original, and the file menu entry reads
+   **Add OCR text layer** again; click it once more → back to the copy.
+8. Settings → **Save result** → Copy into the copy folder → type part of an
    existing folder name → the field suggests matching folders; pick one. Then
    set a folder that does not exist yet → the copy action creates it and puts the copy there.

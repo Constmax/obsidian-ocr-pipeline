@@ -32,7 +32,7 @@ function result(overrides: Partial<TextLayerResult> = {}): TextLayerResult {
 class FakeHost implements TextLayerHost {
 	isDesktop = true;
 	notices: string[] = [];
-	ocr: OcrSettings = { ocrEngine: "tesseract", copyLocation: "beside", copyFolder: "OCR copies" };
+	ocr: OcrSettings = { ocrEngine: "tesseract", replaceOriginal: true, copyLocation: "beside", copyFolder: "OCR copies" };
 	offers: ExemptionOffer[] = [];
 	slots: string[] = [];
 	/** null: the slot cannot be created. */

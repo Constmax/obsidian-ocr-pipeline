@@ -9,8 +9,8 @@
 export const OCR_ENGINES = ["auto", "apple", "tesseract", "paddle"] as const;
 export type OcrEngine = (typeof OCR_ENGINES)[number];
 
-/** Where "Add OCR text layer to a copy" saves `<name>-ocr.pdf`: beside the
- *  original or in the copy folder (`reprocess-raw --output`). */
+/** Where a copy run saves `<name>-ocr.pdf`: beside the original or in the
+ *  copy folder (`reprocess-raw --output`). */
 export const COPY_LOCATIONS = ["beside", "folder"] as const;
 export type CopyLocation = (typeof COPY_LOCATIONS)[number];
 
@@ -18,6 +18,8 @@ export interface OcrSettings {
 	/** Passed to `reprocess-raw --engine`; `auto` prefers PaddleOCR fast when it is ready,
 	 *  then Apple Vision, then Tesseract (#198). */
 	ocrEngine: OcrEngine;
+	/** True: "Add OCR text layer" writes into the PDF (`--in-place`); false: into a copy. */
+	replaceOriginal: boolean;
 	copyLocation: CopyLocation;
 	/** Vault path of the copy folder, used when `copyLocation` is `folder`. */
 	copyFolder: string;
@@ -27,6 +29,7 @@ export const DEFAULT_COPY_FOLDER = "OCR copies";
 
 export const DEFAULT_OCR_SETTINGS: OcrSettings = {
 	ocrEngine: "auto",
+	replaceOriginal: true,
 	copyLocation: "beside",
 	copyFolder: DEFAULT_COPY_FOLDER,
 };
@@ -72,6 +75,10 @@ export function parseOcrSettings(saved: unknown): OcrSettings {
 		typeof saved === "object" && saved !== null ? (saved as Record<string, unknown>) : {};
 	return {
 		ocrEngine: isOcrEngine(data.ocrEngine) ? data.ocrEngine : DEFAULT_OCR_SETTINGS.ocrEngine,
+		replaceOriginal:
+			typeof data.replaceOriginal === "boolean"
+				? data.replaceOriginal
+				: DEFAULT_OCR_SETTINGS.replaceOriginal,
 		copyLocation: isCopyLocation(data.copyLocation)
 			? data.copyLocation
 			: DEFAULT_OCR_SETTINGS.copyLocation,
@@ -94,4 +101,33 @@ export function suggestCopyFolders(folders: readonly string[], query: string): s
 	const prefix = matches.filter((path) => path.toLowerCase().startsWith(q)).sort(byPath);
 	const rest = matches.filter((path) => !path.toLowerCase().startsWith(q)).sort(byPath);
 	return [...prefix, ...rest];
+}
+
+/** What "Add OCR text layer" writes under these settings. */
+export function textLayerTargetOf(settings: OcrSettings): "original" | "copy" {
+	return settings.replaceOriginal ? "original" : "copy";
+}
+
+/** The toggle button: replace becomes copy and back; the copy location stays. */
+export function toggleReplaceOriginal(settings: OcrSettings): OcrSettings {
+	return { ...settings, replaceOriginal: !settings.replaceOriginal };
+}
+
+/** The settings dropdown "Save result": one choice over replaceOriginal and copyLocation. */
+export const SAVE_RESULTS = ["replace", "beside", "folder"] as const;
+export type SaveResult = (typeof SAVE_RESULTS)[number];
+
+export function isSaveResult(value: unknown): value is SaveResult {
+	return typeof value === "string" && (SAVE_RESULTS as readonly string[]).includes(value);
+}
+
+export function saveResultOf(settings: OcrSettings): SaveResult {
+	return settings.replaceOriginal ? "replace" : settings.copyLocation;
+}
+
+/** Replace keeps the copy location, so the toggle returns to the last copy choice. */
+export function withSaveResult(settings: OcrSettings, result: SaveResult): OcrSettings {
+	return result === "replace"
+		? { ...settings, replaceOriginal: true }
+		: { ...settings, replaceOriginal: false, copyLocation: result };
 }

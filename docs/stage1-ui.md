@@ -19,11 +19,12 @@ safeguards: the replaced file goes to the trash, in-place adds only a text
 layer, and a PDF whose pages all have text is refused. Sections 1 and 3 below
 describe the original copy design.
 
-**Copy action (2026-12):** the user asked for the copy back, as a second
-action beside the in-place one. **Add OCR text layer to a copy** runs
+**Copy option (2026-12):** the user asked for the copy back, as a choice.
+The setting **Save result** (Replace the original by default, copy next to
+the original, or copy into a copy folder) decides what the one action
+writes, and a ribbon button toggles replace and copy. A copy runs
 `reprocess-raw --output <copy> --text-only` (same text-layer-only treatment
-as in-place); the setting **Copy location** puts the copy next to the
-original or in a copy folder.
+as in-place).
 
 ## Goal
 

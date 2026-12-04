@@ -7,12 +7,16 @@ import {
 	COPY_LOCATIONS,
 	isOcrEngine,
 	parseOcrSettings,
+	saveResultOf,
 	suggestCopyFolders,
+	textLayerTargetOf,
+	toggleReplaceOriginal,
+	withSaveResult,
 } from "../src/ocr-settings.ts";
 
-const OUTPUT_DEFAULTS = { copyLocation: "beside", copyFolder: "OCR copies" } as const;
+const OUTPUT_DEFAULTS = { replaceOriginal: true, copyLocation: "beside", copyFolder: "OCR copies" } as const;
 
-test("defaults: automatic engine, a copy goes next to the original", () => {
+test("defaults: automatic engine, the original is replaced; a copy would go next to it", () => {
 	assert.deepEqual(DEFAULT_OCR_SETTINGS, { ocrEngine: "auto", ...OUTPUT_DEFAULTS });
 });
 
@@ -23,7 +27,7 @@ test("saved values survive a reload through data.json", () => {
 		assert.deepEqual(parseOcrSettings(reloaded), { ocrEngine, ...OUTPUT_DEFAULTS });
 	}
 	for (const copyLocation of COPY_LOCATIONS) {
-		const saved = { ocrEngine: "apple", copyLocation, copyFolder: "Scans/OCR" };
+		const saved = { ocrEngine: "apple", replaceOriginal: false, copyLocation, copyFolder: "Scans/OCR" };
 		const reloaded = JSON.parse(JSON.stringify(saved)) as unknown;
 		assert.deepEqual(parseOcrSettings(reloaded), saved);
 	}
@@ -66,7 +70,7 @@ test("only the OCR fields are returned; settings removed in #180 drop out", () =
 		Object.keys(
 			parseOcrSettings({ ocrEngine: "apple", splitColumns: true, maxDpi: 300 }),
 		),
-		["ocrEngine", "copyLocation", "copyFolder"],
+		["ocrEngine", "replaceOriginal", "copyLocation", "copyFolder"],
 	);
 });
 
@@ -88,4 +92,34 @@ test("folder suggestions: visible folders matching the typed text, prefix matche
 	assert.deepEqual(suggestCopyFolders(folders, "scan"), ["Scans", "Scans/OCR", "Jura/Scans"]);
 	assert.deepEqual(suggestCopyFolders(folders, " /ocr"), ["Archiv/OCR copies", "Scans/OCR"]);
 	assert.deepEqual(suggestCopyFolders(folders, "xyz"), []);
+});
+
+test("a non-boolean replaceOriginal falls back to replacing", () => {
+	for (const replaceOriginal of ["false", 0, null, undefined, {}]) {
+		assert.equal(parseOcrSettings({ replaceOriginal }).replaceOriginal, true, JSON.stringify(replaceOriginal));
+	}
+	assert.equal(parseOcrSettings({ replaceOriginal: false }).replaceOriginal, false);
+});
+
+test("the action writes the original or a copy, as replaceOriginal says", () => {
+	assert.equal(textLayerTargetOf(DEFAULT_OCR_SETTINGS), "original");
+	assert.equal(textLayerTargetOf({ ...DEFAULT_OCR_SETTINGS, replaceOriginal: false }), "copy");
+});
+
+test("the toggle flips replace and copy and keeps the copy location", () => {
+	const folder = { ...DEFAULT_OCR_SETTINGS, copyLocation: "folder" as const, copyFolder: "Scans/OCR" };
+	const toggled = toggleReplaceOriginal(folder);
+	assert.deepEqual(toggled, { ...folder, replaceOriginal: false });
+	assert.deepEqual(toggleReplaceOriginal(toggled), folder);
+});
+
+test("Save result maps replace, copy beside and copy folder onto the two fields", () => {
+	const base = { ...DEFAULT_OCR_SETTINGS, copyLocation: "folder" as const };
+	assert.equal(saveResultOf(base), "replace");
+	assert.equal(saveResultOf({ ...base, replaceOriginal: false }), "folder");
+	assert.equal(saveResultOf({ ...base, replaceOriginal: false, copyLocation: "beside" }), "beside");
+	// Replace keeps the copy location for the next toggle.
+	assert.deepEqual(withSaveResult(base, "replace"), base);
+	assert.deepEqual(withSaveResult(base, "beside"), { ...base, replaceOriginal: false, copyLocation: "beside" });
+	assert.deepEqual(withSaveResult(base, "folder"), { ...base, replaceOriginal: false });
 });
