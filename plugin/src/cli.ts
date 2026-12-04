@@ -297,6 +297,74 @@ export async function checkEngine(
 		: `reprocess-raw --check-engine failed (exit code ${result.code ?? result.signal ?? "unknown"})`;
 }
 
+/** Version of contracts/cli-contract.json this plugin speaks (#225). */
+export const CONTRACT_VERSION = 1;
+
+/** The one stdout line of `reprocess-raw --version` (contract: stage1.version). */
+export const VERSION_LINE = /^reprocess-raw (\S+) \(contract (\d+), commit (\S+)\)$/;
+
+export type CliVersion =
+	| { kind: "version"; version: string; contract: number; commit: string }
+	/** The CLI exited without a version line: older than #225. */
+	| { kind: "unknown" }
+	/** No answer (timeout, signal, spawn error other than ENOENT): not judged. */
+	| { kind: "unchecked" }
+	/** The CLI could not be started. */
+	| { kind: "missing" };
+
+/** `reprocess-raw --version`, run like the engine check. Never throws. */
+export async function cliVersion(
+	cli: string,
+	cwd: string,
+	spawnFn: SpawnFunction = spawn,
+	timeoutMs: number = ENGINE_CHECK_TIMEOUT_MS,
+): Promise<CliVersion> {
+	const spawnOptions = {
+		cwd,
+		stdio: ["ignore", "pipe", "pipe"],
+		env: { ...process.env, PATH: stage1Path(process.env.PATH ?? "") },
+	};
+	const result = await runProcess(cli, ["--version"], spawnOptions, spawnFn, {
+		idleTimeoutMs: timeoutMs,
+		onTimeout: (child) => child.kill("SIGKILL"),
+	});
+	if (result.code === null && result.stderrLast.some((line) => /ENOENT/.test(line))) {
+		return { kind: "missing" };
+	}
+	for (const line of result.stdoutLast) {
+		const match = VERSION_LINE.exec(line.trim());
+		if (result.code === 0 && match) {
+			return { kind: "version", version: match[1] ?? "", contract: Number(match[2]), commit: match[3] ?? "" };
+		}
+	}
+	return result.code === null ? { kind: "unchecked" } : { kind: "unknown" };
+}
+
+const SETUP_HINT = "Run ./setup.sh in the obsidian-ocr-pipeline checkout of the same version.";
+
+/**
+ * The notice for CLIs that do not match this plugin, or null. A missing CLI
+ * stays silent here: the installation check and every run already report it;
+ * so does a CLI that did not answer, which says nothing about its version.
+ */
+export function versionProblem(pluginVersion: string, found: CliVersion): string | null {
+	switch (found.kind) {
+		case "missing":
+		case "unchecked":
+			return null;
+		case "unknown":
+			return `OCR Text Layer: The installed CLIs are older than the plugin (${pluginVersion}). ${SETUP_HINT}`;
+		case "version":
+			if (found.version !== pluginVersion) {
+				return `OCR Text Layer: The installed CLIs are version ${found.version}, the plugin is ${pluginVersion}. ${SETUP_HINT}`;
+			}
+			if (found.contract !== CONTRACT_VERSION) {
+				return `OCR Text Layer: The installed CLIs speak contract ${found.contract}, the plugin contract ${CONTRACT_VERSION}. ${SETUP_HINT}`;
+			}
+			return null;
+	}
+}
+
 /**
  * `reprocess-raw <source> --in-place [options]` with
  * `cwd` as working directory, in a new process group (`detached: true`) so

@@ -492,7 +492,7 @@ supported command. Numbers, pinned versions and commands are in
 ### 3a. Fast mode: Apple Vision lines, citations re-read
 
 *Implemented outside the #74 queue* in `ocrmypdf_paddle/src/ocrmypdf_paddle/apple.py`. The plugin
-takes `--paddle-mode accurate|fast` (default `accurate`, also as the API
+takes `--paddle-mode accurate|fast` (default `fast` since #224, also as the API
 argument `paddle_mode`):
 
 ```bash

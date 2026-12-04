@@ -143,7 +143,9 @@ def blank_pdf(path, pages=1):
 
 
 def run_ocr(ocrmypdf, source, output, **overrides):
-    kwargs = dict(plugins=["ocrmypdf_paddle"], language=["deu"], force_ocr=True,
+    # accurate: the RapidOCR path, which runs anywhere; fast (the default since
+    # #224) needs Apple Vision and has its own tests with a fake recognizer.
+    kwargs = dict(plugins=["ocrmypdf_paddle"], paddle_mode="accurate", language=["deu"], force_ocr=True,
                   output_type="pdf", optimize=0, rasterizer="pypdfium", progress_bar=False)
     kwargs.update(overrides)
     return ocrmypdf.ocr(source, output, **kwargs)
@@ -260,7 +262,8 @@ def test_unsupported_language_is_rejected(tmp_path, ocrmypdf, plugin, ready):
 
 
 def options(**overrides):
-    values = dict(ocr_engine="auto", languages=["deu"], pdf_renderer="auto", jobs=None,
+    # accurate unless a test asks otherwise: see run_ocr.
+    values = dict(ocr_engine="auto", paddle_mode="accurate", languages=["deu"], pdf_renderer="auto", jobs=None,
                   tesseract=SimpleNamespace(oem=None, non_ocr_timeout=180.0,
                                             omp_thread_limit=1))
     values.update(overrides)
@@ -358,7 +361,7 @@ def fast_ready(monkeypatch, plugin, ready):
 
 
 @pytest.mark.parametrize("mode, used", [("accurate", "accurate"), ("fast", "fast"),
-                                        (None, "accurate")])
+                                        (None, "fast")])
 def test_the_mode_selects_the_recognizer(tmp_path, plugin, ready, fast_ready, mode, used):
     from PIL import Image
 

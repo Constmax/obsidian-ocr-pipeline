@@ -202,7 +202,7 @@ detect_paddle_ocr() {
     fi
     local rc=0
     PADDLE_PROBLEM="$(ocrmypdf --plugin ocrmypdf_paddle \
-        --paddle-check "${PADDLE_MODE:-accurate}" 2>&1 >/dev/null)" || rc=$?
+        --paddle-check "${PADDLE_MODE:-fast}" 2>&1 >/dev/null)" || rc=$?
     case "$rc" in
         0) PADDLE_AVAILABLE=true; PADDLE_PROBLEM="" ;;
         # argparse: an ocrmypdf_paddle from before --paddle-check.
@@ -233,7 +233,7 @@ engine_label() {
     case "$1" in
         apple)     echo "Apple Vision" ;;
         tesseract) echo "Tesseract" ;;
-        paddle)    echo "PaddleOCR ${PADDLE_MODE:-accurate}" ;;
+        paddle)    echo "PaddleOCR ${PADDLE_MODE:-fast}" ;;
     esac
 }
 
@@ -592,7 +592,7 @@ build_ocr_args() {
             # appleocr_no_boxes.py drops the red line boxes appleocr draws (#209).
             args=(--plugin ocrmypdf_appleocr --plugin "$SCRIPT_DIR/appleocr_no_boxes.py" "${args[@]}") ;;
         paddle)
-            args=(--plugin ocrmypdf_paddle --paddle-mode "${PADDLE_MODE:-accurate}" "${args[@]}") ;;
+            args=(--plugin ocrmypdf_paddle --paddle-mode "${PADDLE_MODE:-fast}" "${args[@]}") ;;
         tesseract)
             args+=(--tesseract-pagesegmode 1)
             # --clean only cleans the OCR input, but --text-only runs no unpaper at all.

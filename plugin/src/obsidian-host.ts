@@ -6,7 +6,7 @@ import { FileSystemAdapter, Notice, Platform, normalizePath, type App } from "ob
 import { homedir } from "os";
 
 import { resolveCli, type OcrRunHost } from "./ocr-run.ts";
-import { checkEngine } from "./cli.ts";
+import { checkEngine, cliVersion, type CliVersion } from "./cli.ts";
 import { ExemptionModal } from "./exemption-modal.ts";
 import type { TextLayerHost } from "./text-layer.ts";
 import { ProgressPresenter, type ProgressNotice, type ProgressSurfaces } from "./progress-display.ts";
@@ -23,8 +23,15 @@ export function checkEngineHere(app: App, engine: OcrEngine): Promise<string | n
 	return checkEngine(engine, resolveCli("reprocess-raw"), cwd);
 }
 
+/** `reprocess-raw --version` for this machine, run from the vault folder (#225). */
+export function cliVersionHere(app: App): Promise<CliVersion> {
+	const adapter = app.vault.adapter;
+	const cwd = adapter instanceof FileSystemAdapter ? adapter.getBasePath() : homedir();
+	return cliVersion(resolveCli("reprocess-raw"), cwd);
+}
+
 /** A Notice whose URLs are links, e.g. the installation docs in a failure. */
-export function noticeWithLinks(message: string): void {
+export function noticeWithLinks(message: string, durationMs?: number): void {
 	const fragment = createFragment();
 	let last = 0;
 	for (const match of message.matchAll(/https:\/\/[^\s)]*[^\s).,]/g)) {
@@ -33,7 +40,7 @@ export function noticeWithLinks(message: string): void {
 		last = match.index + match[0].length;
 	}
 	fragment.appendText(message.slice(last));
-	new Notice(fragment);
+	new Notice(fragment, durationMs);
 }
 
 /** Hidden vault folder where `--keep-original` leaves a replaced PDF until it is trashed. */
