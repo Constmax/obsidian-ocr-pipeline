@@ -21,6 +21,9 @@ installiert. Architekturentscheidung: [docs/plugin-roadmap.md](docs/plugin-roadm
 
 - Mac mit Apple Silicon, macOS 13 oder neuer
 - Obsidian (Desktop) 1.11 oder neuer
+- zsh als Shell (macOS-Standard); für bash und fish gibt `setup.sh` die
+  PATH-Zeile zum Selbsteintragen aus
+- Linux, Windows und Intel-Macs werden nicht unterstützt
 
 ## Installation
 
@@ -62,6 +65,12 @@ VAULT_ROOT=~/Pfad/zu/deinem/Vault ./setup.sh
 `ocr-text-layer/`. Den Ordner nach `<Vault>/.obsidian/plugins/` kopieren
 genügt für ein Plugin-Update, solange die Werkzeuge schon installiert sind;
 für eine Erstinstallation braucht es trotzdem `setup.sh`.
+
+**Deinstallieren:** `VAULT_ROOT=~/Pfad/zu/deinem/Vault ./uninstall.sh` zeigt,
+was `setup.sh` angelegt hat, und entfernt es nach Rückfrage (Links in
+`~/bin`, venvs, Modell-Cache, die markierten Zeilen in `~/.zshrc`, das
+Plugin). Homebrew und seine Pakete bleiben; den passenden `brew
+uninstall`-Befehl gibt das Skript aus.
 
 Wenn etwas schiefgeht: [docs/installation.md](docs/installation.md).
 
@@ -180,7 +189,8 @@ VAULT_ROOT=~/JuraExamenVault plugin/install-plugin.sh --enable   # Plugin (Stufe
 Systempakete installiert `setup.sh` über das `brew bundle` aus dem
 [Brewfile](Brewfile). `ocrmypdf` steht dort bewusst **nicht**: der brew-Build
 hat auf macOS den pyexpat-Bug — ocrmypdf kommt deshalb aus einem eigenen
-Python-3.12-venv (`~/.venvs/ocrmypdf`, via uv). `poppler` (pdfinfo,
+Python-3.12-venv (`~/.venvs/ocrmypdf`, via uv), installiert aus dem Lockfile
+`requirements/ocrmypdf.lock`. `poppler` (pdfinfo,
 pdftotext) gehört dagegen dazu. Troubleshooting:
 [docs/installation.md](docs/installation.md).
 
@@ -197,6 +207,8 @@ docs/            Installation, Flag-Referenz, CLI-Vertrag, Plugin,
                  Pläne (stage1-ui, paddle-textlayer), Vault-Integration des Skills
 skill/           Claude-Code-Skill (SKILL.md) zum Einbinden in einen Vault
 setup.sh         Einmal-Setup (Einstiegstür): Brewfile + venvs + Links + Plugin
+uninstall.sh     entfernt, was setup.sh angelegt hat (außer Homebrew-Paketen)
+requirements/    Lockfile des ocrmypdf-venvs (ocrmypdf.in → ocrmypdf.lock)
 CHANGELOG.md     Änderungen je Version
 Brewfile         Systempakete für das Setup (brew bundle)
 Makefile         make check / make test-fast — dieselben Schritte wie die CI

@@ -3,12 +3,15 @@
 # obsidian-ocr-pipeline (Stage 1 + plugin).
 # Idempotent — running multiple times is harmless (even after git pull).
 #
-# Usage:  ./setup.sh
-# Optional: VAULT_ROOT=<path> (Default: repo parent — repo is inside vault)
+# Usage:  VAULT_ROOT=<vault> ./setup.sh   (checkout outside the vault, #228)
+# Without VAULT_ROOT the repo's parent is taken as the vault (older layout:
+# repo inside the vault). SETUP_YES=1 installs Homebrew without asking.
+# Undo: ./uninstall.sh
 
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VAULT_ROOT_SET="${VAULT_ROOT:+1}"
 VAULT_ROOT="${VAULT_ROOT:-$(dirname "$REPO")}"
 # venv convention: all pipeline venvs live under $VENV_ROOT (Default
 # ~/.venvs). This is the single canonical location — bin/pdf-lib.sh
@@ -23,11 +26,20 @@ warn() { printf '\033[33m   ⚠ %s\033[0m\n' "$*"; }
 
 # ─────────────────────────────────────────────────────── ① Preflight
 say "Preflight"
-[ "$(uname -s)" = "Darwin" ] || { echo "!! Only macOS is supported"; exit 1; }
+[ "$(uname -s)" = "Darwin" ] || { echo "!! Only macOS on Apple Silicon is supported (Linux and Windows are not)"; exit 1; }
 case "$(uname -m)" in
     arm64) ok "Apple Silicon ($(uname -m))" ;;
-    *) warn "Intel Mac detected — Apple Vision and the Paddle fast mode need Apple Silicon" ;;
+    *) echo "!! Only Apple Silicon is supported: Apple Vision and the Paddle fast mode need it (this Mac: $(uname -m))"; exit 1 ;;
 esac
+MACOS="$(sw_vers -productVersion 2>/dev/null || echo 0)"
+if [ "${MACOS%%.*}" -lt 13 ] 2>/dev/null; then
+    echo "!! macOS 13 or later is required (this Mac: $MACOS)"; exit 1
+fi
+ok "macOS $MACOS"
+
+if [ -z "${VAULT_ROOT_SET:-}" ] && [ ! -d "$VAULT_ROOT/.obsidian" ]; then
+    warn "no vault at '$VAULT_ROOT' — pass it: VAULT_ROOT=<vault> ./setup.sh (the plugin step is skipped otherwise)"
+fi
 
 if xcode-select -p >/dev/null 2>&1; then
     ok "Xcode Command Line Tools"
@@ -41,7 +53,17 @@ fi
 if command -v brew >/dev/null 2>&1; then
     ok "Homebrew ($(brew --version | head -1))"
 else
-    echo "   Homebrew missing — installing (official installer script) ..."
+    echo "   Homebrew missing. setup.sh would install it with the official installer"
+    echo "   (https://brew.sh, script from the Homebrew/install HEAD branch)."
+    if [ "${SETUP_YES:-0}" != 1 ]; then
+        printf '   Install Homebrew now? [y/N] '
+        read -r answer || answer=""
+        case "$answer" in
+            y|Y|yes) ;;
+            *) echo "   Install Homebrew yourself (https://brew.sh), then re-run ./setup.sh."; exit 1 ;;
+        esac
+    fi
+    echo "   Installing Homebrew ..."
     NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
     case "$(uname -m)" in
         arm64) eval "$(/opt/homebrew/bin/brew shellenv)" ;;
@@ -106,13 +128,12 @@ mkvenv() { # $1 = venv path, $2 = Python interpreter
 }
 
 mkvenv "$VENV_ROOT/ocrmypdf" "$PY312"
-# ocrmypdf intentionally pinned to 17.8.0: bin/ scripts use 17.8 CLI
-# (--engine auto|apple|tesseract). Newer versions (>=17.10) rename the
-# flag to --ocr-engine and register appleocr themselves as plugin (entry point).
-# ocrmypdf-appleocr 0.3.4: from 0.4.0 onward the package registers itself via
-# entry point and collides with the --plugin check in install.sh.
-# Upgrade path: update scripts to new CLI, then unpin.
-"$VENV_ROOT/ocrmypdf/bin/pip" install -q -U pip "ocrmypdf==17.8.0" "ocrmypdf-appleocr==0.3.4"
+# The venv is installed from a lockfile with hashes (#227), never upgraded:
+# a rerun after git pull installs exactly what the checkout pins. Why
+# ocrmypdf 17.8.0 and ocrmypdf-appleocr 0.3.4: requirements/ocrmypdf.in.
+# `uv pip install`, not `sync`: sync would remove what install-paddle.sh adds.
+uv pip install -q --python "$VENV_ROOT/ocrmypdf/bin/python" --require-hashes \
+    -r "$REPO/requirements/ocrmypdf.lock"
 mkdir -p "$HOME/bin"
 ln -sfn "$VENV_ROOT/ocrmypdf/bin/ocrmypdf" "$HOME/bin/ocrmypdf"
 ok "ocrmypdf + Apple Vision plugin"
@@ -131,16 +152,29 @@ fi
 
 # ─────────────────────────────────────────────── ④ PATH (~/bin)
 say "PATH (~/bin)"
-if grep -q 'HOME/bin' "$HOME/.zshrc" 2>/dev/null; then
-    ok "export PATH=\"\$HOME/bin:\$PATH\" already in ~/.zshrc"
-else
-    cat >> "$HOME/.zshrc" <<'ZEILEN'
+# The plugin finds the CLIs in ~/bin without PATH; the PATH line is for
+# terminal use. setup.sh writes it only for zsh (the macOS default shell) and
+# prints it for other shells (#228).
+case "$(basename "${SHELL:-/bin/zsh}")" in
+    zsh)
+        if grep -q 'HOME/bin' "$HOME/.zshrc" 2>/dev/null; then
+            ok "export PATH=\"\$HOME/bin:\$PATH\" already in ~/.zshrc"
+        else
+            cat >> "$HOME/.zshrc" <<'ZEILEN'
 
 # obsidian-ocr-pipeline
 export PATH="$HOME/bin:$PATH"
 ZEILEN
-    echo "   added to ~/.zshrc (new terminal required; this run already uses it)"
-fi
+            echo "   added to ~/.zshrc (new terminal required; this run already uses it)"
+        fi ;;
+    bash)
+        # shellcheck disable=SC2016 # the line is printed for the user to copy
+        warn 'your shell is bash: add this line to ~/.bash_profile yourself: export PATH="$HOME/bin:$PATH"' ;;
+    fish)
+        warn "your shell is fish: run once: fish_add_path ~/bin" ;;
+    *)
+        warn "your shell is ${SHELL:-unknown}: put ~/bin on its PATH yourself" ;;
+esac
 # Non-default VENV_ROOT must be in terminal profile, otherwise bin/pdf-lib.sh and bin/reprocess-raw.sh will not find the venv in next terminal
 # (they would silently fall back to default $HOME/.venvs).
 if [ "$VENV_ROOT" != "$HOME/.venvs" ]; then

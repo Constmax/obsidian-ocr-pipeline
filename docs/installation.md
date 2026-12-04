@@ -5,6 +5,37 @@ Setup runs via the one-time setup — `./setup.sh` in repo root
 troubleshooting guide: what to do if setup fails, and what to do
 if something fails afterwards.
 
+## Layout, Requirements and Side Effects
+
+- **Layout (#228):** clone a release tag **outside** the vault and run
+  `VAULT_ROOT=<vault> ./setup.sh`. Inside the vault, Obsidian indexes the repo
+  docs and iCloud syncs the editable install that `~/bin` points to. Without
+  `VAULT_ROOT`, setup takes the repo's parent as the vault (older layout) and
+  warns when that folder has no `.obsidian/`.
+- **Requirements:** macOS 13 or later on Apple Silicon; setup stops on an
+  Intel Mac, on older macOS and on Linux. Obsidian desktop 1.11 or later.
+- **Side effects:** setup installs Homebrew with the official installer from
+  the Homebrew/install HEAD branch, after asking (`SETUP_YES=1` skips the
+  question); Python 3.12 through `uv` from Homebrew; the venv under
+  `$VENV_ROOT`; links in `~/bin`; the plugin in the vault. It appends lines
+  marked `# obsidian-ocr-pipeline` to `~/.zprofile` (`brew shellenv`) and, for
+  zsh, to `~/.zshrc` (`PATH`, and `VENV_ROOT` when not the default). For bash
+  and fish it prints the PATH line instead of writing it. The plugin finds the
+  CLIs in `~/bin` without PATH.
+- **Custom `VENV_ROOT`:** works in terminals (setup writes it to `~/.zshrc`),
+  but Obsidian started from the Dock does not read `~/.zshrc`. The plugin then
+  still reaches OCRmyPDF through `~/bin/ocrmypdf`, while the Python lookups in
+  `bin/pdf-lib.sh` (pikepdf, PaddleOCR) fall back to `~/.venvs`. For the
+  plugin, keep the default `~/.venvs`.
+- **Uninstall:** `VAULT_ROOT=<vault> ./uninstall.sh` lists and, after a `y`,
+  removes the `~/bin` links into this checkout, `$VENV_ROOT/ocrmypdf` and
+  `mlxocr`, the PaddleOCR model cache (`~/.cache/ocrmypdf-paddle` or
+  `$OCRMYPDF_PADDLE_MODEL_DIR`), the old Stage-2 model cache, the marked lines
+  in `~/.zshrc`, and the plugin folder (also the old ids `ocr-preview`,
+  `ocr-vorschau`) with its `community-plugins.json` entry. Homebrew, its
+  packages (it prints the `brew uninstall` command), the `brew shellenv` line
+  and the checkout stay. `--dry-run` only lists, `--yes` skips the question.
+
 ## If `setup.sh` Fails at Step X
 
 The sections correspond to the script's execution blocks.
@@ -13,8 +44,9 @@ The sections correspond to the script's execution blocks.
 
 - "Xcode CLT missing …" → Run `xcode-select --install`, confirm the
   macOS dialog, then re-run `./setup.sh`.
-- "Homebrew missing …" → The script installs Homebrew itself (official
-  installer script). The `eval` only affects the running process —
+- "Homebrew missing …" → The script asks, then installs Homebrew itself
+  (official installer script); answering no stops it with a pointer to
+  https://brew.sh. The `eval` only affects the running process —
   `setup.sh` therefore appends `brew shellenv` to `~/.zprofile`.
   Check: `command -v brew` in a **new** terminal.
 - If installation fails: Check the installer script's error output
@@ -38,6 +70,7 @@ The sections correspond to the script's execution blocks.
 
 ### ④ PATH (~/bin)
 
+- bash or fish → setup prints the line to add yourself instead of writing it.
 - "added to ~/.zshrc" → `~/bin` is in PATH in **new** terminals; already open
   terminals do not reflect the change.
 - `command not found: pdf-auto` (after setup) → Open a new terminal
@@ -64,6 +97,23 @@ OCR engine runs from exactly one of them:
 | Environment | Created by | Engine | Packages | Used by |
 |---|---|---|---|---|
 | `~/.venvs/ocrmypdf` (Python 3.12 via uv) | `setup.sh` ③ | Stage 1: Tesseract, Apple Vision and PaddleOCR through OCRmyPDF | `ocrmypdf==17.8.0`, `ocrmypdf-appleocr==0.3.4`; `install-paddle.sh` adds `ocrmypdf_paddle[fast]` (editable, from the checkout) with `rapidocr==3.9.2`, `onnxruntime==1.26.0` | `pdf-auto`, `pdf-combine`, `pdf-workflow`, `reprocess-raw` (via `~/bin/ocrmypdf`), the plugin's engine setting |
+
+**Lockfile (#227):** setup installs the venv from
+`requirements/ocrmypdf.lock` (macOS arm64, Python 3.12, with hashes) through
+`uv pip install --require-hashes`, never with `-U`, so a rerun after `git pull`
+installs exactly what the checkout pins. It uses `install`, not `sync`, so the
+packages `install-paddle.sh` adds stay. The direct pins and their reasons are
+in `requirements/ocrmypdf.in`. To change one, edit that file and regenerate:
+
+```bash
+uv pip compile requirements/ocrmypdf.in --python-version 3.12 \
+  --python-platform aarch64-apple-darwin --generate-hashes --no-header \
+  --annotation-style line -o requirements/ocrmypdf.lock
+```
+
+`bin/test/test_ocrmypdf_pin.py` (part of `make check`) fails when CI, the cloud
+session hook, `ocrmypdf_paddle/pyproject.toml` or the pinned tests name
+another OCRmyPDF version than the lock.
 
 Stage 2 (`pdf2md`) is archived at the git tag `pdf2md-archiv`. A
 `~/.venvs/mlxocr` left from an earlier setup is no longer used and can be

@@ -56,7 +56,7 @@ echo "== Engines"
 if ocrmypdf --plugin ocrmypdf_appleocr --help >/dev/null 2>&1; then
     echo "   ok      Apple Vision Plugin"
 else
-    echo "   missing Apple Vision Plugin (\${VENV_ROOT:-~/.venvs}/ocrmypdf/bin/pip install ocrmypdf-appleocr)"
+    echo "   missing Apple Vision Plugin (\${VENV_ROOT:-~/.venvs}/ocrmypdf/bin/pip install ocrmypdf-appleocr==0.3.4)"
 fi
 if tesseract --list-langs 2>/dev/null | grep -qx deu; then
     echo "   ok      Tesseract language package 'deu'"
