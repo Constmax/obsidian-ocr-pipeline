@@ -1,8 +1,10 @@
 # bench/AGENTS.md
 
-Benchmark harness for both stages, and the measurement side of Stage-1
-reading order. Supported entry points, what each needs and where it writes:
-`bench/README.md`. Scripts of finished experiments live in git history.
+Benchmark harness for Stage 1: the text-layer benchmark and the measurement
+side of reading order. Supported entry points, what each needs and where it
+writes: `bench/README.md`. Scripts of finished experiments live in git
+history; the Stage-2 benchmarks are archived with pdf2md at the git tag
+`pdf2md-archiv`.
 
 ## Source pages
 

@@ -1,8 +1,10 @@
 # Benchmark tools
 
-The benchmark directory contains reproducible Stage 2 measurements and a set
-of historical investigation scripts. Copyrighted page images and source PDFs
-are deliberately excluded from the repository.
+The benchmark directory measures Stage 1: the text layer it writes and its
+reading order. Copyrighted page images and source PDFs are deliberately
+excluded from the repository. The Stage-2 benchmarks (`bench_ocr.py`,
+`structure_bench.py`, the regression and footnote scripts) were archived with
+pdf2md at the git tag `pdf2md-archiv`.
 
 ## Supported entry points
 
@@ -12,37 +14,26 @@ directly inside the vault, the parent directory is detected automatically.
 
 | Command | Purpose | Requires model inference |
 | --- | --- | --- |
-| `python bench/build_bench.py` | Rebuild the six-page candidate set and `BENCHMARK-SET.md` from the vault | No |
-| `python bench/bench_ocr.py --seiten 40` | Measure word accuracy, reading order, and citation fidelity for the current Stage 2 pipeline | Yes |
-| `python bench/regress_steg.py` | Compare the current column-gap heuristic with its previous implementation across vector pages | No |
-| `python bench/regress_randlabel.py` | Check margin-label promotion across vector pages | No |
-| `python bench/regress_randmarke.py` | Check the margin-label heading exception across vector pages | No |
-| `python bench/footnote_columns.py [--all]` | Check the footnote blocks of two-column pages against `footnote_columns_truth.json` (issue #14); `--all` counts letters lost on every vector page | No |
-| `python bench/randlabel_debug.py PDF PAGE` | Inspect OCR line geometry around a margin label | Yes |
 | `python bench/reading_order.py COMMAND` | Build the hand-checked reading-order truth set and compare Stage-1 workflows on it (`prepare`, `recognize`, `overlay`, `run`, `score`; issue #69) | `recognize` and the Paddle workflows |
-| `python bench/structure_bench.py run` | Assemble the 20 hand-checked structure-truth pages through the real pipeline and score headings, paragraph boundaries, footnotes, and order (issue #20) | No (vector pages; the Issue #11 page cache serves repeats) |
-| `python bench/structure_bench.py score` | Score existing candidates in `bench/structure-lauf/` without recomputing | No |
+| `python bench/stage1_bench.py COMMAND` | Compare Stage-1 engines on the text layer they write (`select`, `prepare`, `run`, `score`; issue #71) | The engines under test |
 
 Example with an explicit vault location:
 
 ```bash
-VAULT_ROOT=/path/to/vault python bench/build_bench.py
+VAULT_ROOT=/path/to/vault python bench/reading_order.py prepare
 ```
 
-`bench_ocr.py` writes its generated documents and metrics below
-`bench/bench-lauf/`. `reading_order.py` reads its truth from
-`bench/reading_order_truth.json` (source pages and hand-drawn regions, no page
-text) and writes page images, recognized lines, overlays and workflow outputs
-below `bench/reading-order-lauf/`. `--truth bench/reading_order_holdout.json`
+`reading_order.py` reads its truth from `bench/reading_order_truth.json`
+(source pages and hand-drawn regions, no page text) and writes page images,
+recognized lines, overlays and workflow outputs below
+`bench/reading-order-lauf/`. `--truth bench/reading_order_holdout.json`
 selects the validation pages of issue #87 (`holdout2`–`holdout4` are the later
-validation sets of #94, #114 and #124/#125); give each its own `--run-dir`. `structure_bench.py` reads its truth from
-`bench/structure_truth.json` (20 pages across all assembly layouts;
-fingerprints only, no page text) and writes candidates below
-`bench/structure-lauf/`; `bless` refreshes the fingerprints after a
-hand-check and is local-only, never CI. `review_structure.py` prints the
-per-page hand-check view (coverage against the source text layer plus the
-full candidate) used to bless responsibly. The regression commands require `bench/pages.json`, which
-is produced from the user's vault and is not versioned.
+validation sets of #94, #114 and #124/#125); give each its own `--run-dir`.
+`stage1_bench.py` names its source pages in `bench/stage1_cohorts.json`,
+writes below `bench/stage1-lauf/` and scores pages with `text_metrics.py`.
+Its `select` step reads `bench/bench-lauf/herkunft.json`, which only the
+archived `bench_ocr.py` writes; the committed cohorts make it unnecessary for
+`prepare`, `run` and `score`.
 
 CI imports every supported entry point without loading the ML model or reading
 vault assets. This catches renamed or deleted internal modules while keeping
@@ -51,17 +42,8 @@ the smoke check cheap.
 ## Other scripts
 
 Scripts of finished experiments were removed; git history keeps them
-(under `bench/archive/` until PR #174).
+(under `bench/archive/` until PR #174). The direct Apple Vision comparison
+(`apple_vision.py`, ERGEBNIS.md addendum 22) compared against Stage 2 and was
+archived with it.
 
-`layoutmodell_test.py` (the optional layout-model evaluation, see
-[LAYOUTMODELL.md](LAYOUTMODELL.md)) stays in `bench/`:
-`pdf2md/test/test_layout_model.py` imports its region-to-column conversion.
-
-The direct Apple Vision comparison (`apple_vision.py` with `apple_vision.swift`,
-ERGEBNIS.md addendum 22) also stays in `bench/`, because it imports
-`reading_order.py` and `bench_ocr.py`. It is not a supported
-command-line interface and is excluded from the CI smoke check.
-
-Benchmark results and methodology live in [ERGEBNIS.md](ERGEBNIS.md). The
-reproducible six-page source manifest lives in
-[BENCHMARK-SET.md](BENCHMARK-SET.md).
+Benchmark results and methodology live in [ERGEBNIS.md](ERGEBNIS.md).

@@ -11,7 +11,7 @@ __pycache__/
 .venv-*/
 
 # Benchmark-Artefakte: Seitenbilder aus urheberrechtlich geschütztem
-# Kursmaterial, Modellausgaben und Logs. Reproduzierbar via bench/build_bench.py.
+# Kursmaterial, Modellausgaben und Logs.
 bench/*.png
 bench/*.baseline.txt
 bench/out-*/
@@ -20,8 +20,8 @@ bench/pages.json
 
 # Working directories of the measurement and diagnosis scripts. They hold page
 # images and model output from the same protected course material; written by
-# bench_ocr.py, reading_order.py, randlabel_debug.py and the other measurement
-# scripts under bench/.
+# reading_order.py, stage1_bench.py and the archived measurement scripts
+# (tag pdf2md-archiv), whose folders may still exist in a checkout.
 bench/bench-lauf/
 bench/reading-order-lauf/
 bench/structure-lauf/
@@ -33,9 +33,6 @@ bench/kachel-debug/
 bench/randlabel-debug/
 bench/speed/
 
-# Default output of a manual `pdf2md` run without --out (pdf2md.py OUT)
-pdf2md/out-C/
-
 # Finder/iCloud conflict copies of scripts ("pdf-lib 2.sh"): never ours to
 # commit or lint
 * [2-9].sh
@@ -45,8 +42,6 @@ pdf2md/out-C/
 # Pipeline-Temporärdateien
 _tmp_ocr/
 **/.cache/
-# Page cases hold page text and stay in the vault (pdf2md/cases.py)
-**/.cases/
 map_page*.json
 *_FAILED_*.pdf
 *.bak
