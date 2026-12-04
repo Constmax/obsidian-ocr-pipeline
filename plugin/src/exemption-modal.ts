@@ -36,7 +36,7 @@ export class ExemptionModal extends Modal {
 			.setDesc("Page numbers or ranges, e.g. 1,5-7")
 			.addText((t) => {
 				t.setValue(offer.prefill);
-				t.inputEl.addClass("ocr-seiten-eingabe");
+				t.inputEl.addClass("ocr-page-input");
 				t.onChange((text) => {
 					value = text;
 					hint.setText("");

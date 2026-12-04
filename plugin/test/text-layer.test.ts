@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { type PdfSource, type TextLayerRequest } from "../src/conversion-controller.ts";
-import type { TextLayerResult } from "../src/conversion.ts";
+import { type PdfSource, type TextLayerRequest } from "../src/ocr-run.ts";
+import type { TextLayerResult } from "../src/cli.ts";
 import { DESKTOP_ONLY_MESSAGE, type OcrEngine, type OcrSettings } from "../src/ocr-settings.ts";
 import {
 	mergePageLists,
@@ -13,7 +13,7 @@ import {
 } from "../src/text-layer.ts";
 
 const SOURCE: PdfSource = { path: "raw/a/case-01.pdf", basename: "case-01" };
-const DONE = "OCR Preview: Text layer added — raw/a/case-01.pdf. The original is in the trash.";
+const DONE = "OCR Text Layer: Text layer added — raw/a/case-01.pdf. The original is in the trash.";
 const SLOT = ".ocr-originals/1/case-01.pdf";
 
 function result(overrides: Partial<TextLayerResult> = {}): TextLayerResult {
@@ -107,7 +107,7 @@ test("an original that cannot go to the trash stays in its slot, and the notice 
 
 	assert.deepEqual(host.released, [SLOT]);
 	assert.deepEqual(host.notices, [
-		"OCR Preview: Text layer added — raw/a/case-01.pdf. The original could not be moved to the trash; it is at .ocr-originals/1/case-01.pdf.",
+		"OCR Text Layer: Text layer added — raw/a/case-01.pdf. The original could not be moved to the trash; it is at .ocr-originals/1/case-01.pdf.",
 	]);
 });
 
@@ -119,7 +119,7 @@ test("no run without a slot for the original", async () => {
 
 	assert.deepEqual(controller.requests, []);
 	assert.deepEqual(host.notices, [
-		'OCR Preview: No text layer added to "case-01" — there is no place to keep the original for the trash. The PDF is unchanged.',
+		'OCR Text Layer: No text layer added to "case-01" — there is no place to keep the original for the trash. The PDF is unchanged.',
 	]);
 });
 
@@ -166,7 +166,7 @@ test("a stored PaddleOCR that is not usable falls back to Automatic, visibly", a
 		["auto"],
 	);
 	assert.deepEqual(host.notices, [
-		"OCR Preview: This run uses Automatic, because Apple Vision + RapidOCR (Paddle fast) cannot run here — " +
+		"OCR Text Layer: This run uses Automatic, because Apple Vision + RapidOCR (Paddle fast) cannot run here — " +
 			"PaddleOCR engine is not ready: model file missing: /m/x.onnx. Choose another engine in the settings.",
 		DONE,
 	]);
@@ -198,7 +198,7 @@ test("failure without short pages, cancellation, or a refused run offers and rep
 	}
 });
 
-test("a running conversion refuses before any engine check", async () => {
+test("a running OCR run refuses before any engine check", async () => {
 	const host = new FakeHost();
 	host.ocr = { ocrEngine: "paddle" };
 	const controller = new FakeController();
@@ -236,7 +236,7 @@ test("B5 failure offers the short pages and reruns only after confirmation", asy
 	assert.equal(offer.prefill, "1,5");
 	assert.equal(
 		offer.message,
-		'OCR Preview: No text layer added to "case-01" — pages 1, 5 have fewer than 50 characters of text. The PDF is unchanged.',
+		'OCR Text Layer: No text layer added to "case-01" — pages 1, 5 have fewer than 50 characters of text. The PDF is unchanged.',
 	);
 
 	await offer.confirm(" 1 ");
@@ -264,7 +264,7 @@ test("exemptions do not hide failures on other pages", async () => {
 	assert.equal(second.prefill, "1,3");
 	assert.equal(
 		second.message,
-		'OCR Preview: No text layer added to "case-01" — page 3 has fewer than 50 characters of text. The PDF is unchanged.',
+		'OCR Text Layer: No text layer added to "case-01" — page 3 has fewer than 50 characters of text. The PDF is unchanged.',
 	);
 	assert.deepEqual(host.notices, []);
 

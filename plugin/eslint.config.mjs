@@ -30,17 +30,16 @@ export default defineConfig([
 		},
 	},
 	{
-		// Child process conversion runs under Node.js / spawn where window timers do not exist.
-		files: ["src/conversion.ts"],
+		// The CLI module runs under Node.js / spawn where window timers do not exist.
+		files: ["src/cli.ts"],
 		rules: {
 			"obsidianmd/prefer-window-timers": "off",
 		},
 	},
 	{
-		// The settings tab follows Obsidian's sentence case. The rule stays off
-		// elsewhere until the older UI strings in other files are updated.
-		// A custom acronym list replaces the defaults, so OCR is added to them.
-		files: ["src/settings.ts"],
+		// UI strings follow Obsidian's sentence case. A custom acronym list
+		// replaces the defaults, so OCR is added to them.
+		files: ["src/**/*.ts"],
 		rules: {
 			"obsidianmd/ui/sentence-case": ["error", { acronyms: [...DEFAULT_ACRONYMS, "OCR"] }],
 		},
@@ -58,8 +57,6 @@ export default defineConfig([
 			"obsidianmd/platform": "off",
 			// node:test returns a Promise that doesn't need to be awaited at top level.
 			"@typescript-eslint/no-floating-promises": "off",
-			// sync.test.ts mocks `window` as a runtime shim.
-			"obsidianmd/no-global-this": "off",
 			"obsidianmd/prefer-window-timers": "off",
 			// install-plugin.test.ts builds a vault on disk: `.obsidian` is the
 			// folder the install scripts write, not a Vault#configDir lookup.

@@ -17,9 +17,10 @@ PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # plugin from the folder of that name and enables it under that name.
 PLUGIN_ID="$(sed -n 's/^[[:space:]]*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$PLUGIN_DIR/manifest.json" | head -1)"
 [ -n "$PLUGIN_ID" ] || { echo "!! no \"id\" in $PLUGIN_DIR/manifest.json"; exit 1; }
-# The id before the English rename (f220066). --enable disables it, so an old
-# copy left in the vault never runs side by side with this one.
-LEGACY_ID="ocr-vorschau"
+# Earlier ids: ocr-vorschau before the English rename (f220066), ocr-preview
+# before the plugin became OCR Text Layer (#260). --enable disables them, so an
+# old copy left in the vault never runs side by side with this one.
+LEGACY_IDS="ocr-vorschau,ocr-preview"
 SYMLINK=0
 BUILD=0
 ENABLE=0
@@ -38,7 +39,7 @@ install-plugin.sh — Install Obsidian plugin in vault
   plugin/install-plugin.sh --print-id
 
   --enable    Also enable the plugin in .obsidian/community-plugins.json
-              (and disable the pre-rename id ocr-vorschau).
+              (and disable the earlier ids ocr-vorschau and ocr-preview).
   --print-id  Print the plugin id from manifest.json and exit.
   --build    Build from src/ instead of using checked-in main.js (npm, dev only).
   --symlink   Link plugin folder into vault instead of copying.
@@ -129,9 +130,10 @@ fi
 echo
 if [ "$ENABLE" = 1 ]; then
     echo "== Enabling in $VAULT_ROOT/.obsidian/community-plugins.json"
-    python3 - "$VAULT_ROOT/.obsidian/community-plugins.json" "$PLUGIN_ID" "$LEGACY_ID" <<'PY'
+    python3 - "$VAULT_ROOT/.obsidian/community-plugins.json" "$PLUGIN_ID" "$LEGACY_IDS" <<'PY'
 import json, sys
-path, plugin_id, legacy_id = sys.argv[1:]
+path, plugin_id, legacy = sys.argv[1:]
+legacy_ids = legacy.split(",")
 try:
     with open(path) as f:
         enabled = json.load(f)
@@ -139,9 +141,10 @@ except (FileNotFoundError, json.JSONDecodeError):
     enabled = []
 if not isinstance(enabled, list):
     enabled = []
-updated = [entry for entry in enabled if entry != legacy_id]
-if legacy_id in enabled:
-    print(f"   disabled: {legacy_id} (pre-rename copy; its folder can be deleted)")
+updated = [entry for entry in enabled if entry not in legacy_ids]
+for legacy_id in legacy_ids:
+    if legacy_id in enabled:
+        print(f"   disabled: {legacy_id} (earlier copy; its folder can be deleted)")
 if plugin_id in updated:
     print(f"   already active: {plugin_id}")
 else:
@@ -154,6 +157,6 @@ PY
     echo
     echo "Done. Reload Obsidian once (Cmd+R)."
 else
-    echo "Done. In Obsidian: Settings → Community plugins → Enable 'OCR Preview'."
+    echo "Done. In Obsidian: Settings → Community plugins → Enable 'OCR Text Layer'."
     echo "Reload Obsidian once (Cmd+R)."
 fi

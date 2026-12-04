@@ -1,17 +1,16 @@
-// "Add OCR text layer": the Stage-1 action behind the PDF file menu and the
-// command (never the comparison view). Runs `reprocess-raw --in-place` through
-// the ConversionController with the saved OCR settings, so the PDF keeps its
+// "Add OCR text layer": the plugin's one action, behind the PDF file menu and
+// the command. Runs `reprocess-raw --in-place` through
+// the OcrRunController with the saved OCR settings, so the PDF keeps its
 // path and every link to it (#180). The CLI replaces the file only after all
 // checks passed, in one rename; on failure or cancellation it stays as it was.
 // The replaced file is kept (`--keep-original`) and moved to the trash, so
 // every run can be undone.
 // When the B5 gate reports pages with too little text, the action offers
 // "Run with page exemptions…" and reruns only with the list the user
-// confirms. Nothing here touches the Stage-2 preview inventory. Free of
-// Obsidian imports so it runs under `node --test`; the plugin supplies a
-// TextLayerHost.
+// confirms. Free of Obsidian imports so it runs under `node --test`; the
+// plugin supplies a TextLayerHost.
 
-import { type ConversionController, type PdfSource } from "./conversion-controller.ts";
+import { type OcrRunController, type PdfSource } from "./ocr-run.ts";
 import { DESKTOP_ONLY_MESSAGE, type OcrEngine, type OcrSettings } from "./ocr-settings.ts";
 
 /** A failed B5 gate, offered to the user as "Run with page exemptions…". */
@@ -84,7 +83,7 @@ export function mergePageLists(existing: string | undefined, pages: number[]): s
 function shortPagesMessage(source: PdfSource, pages: number[]): string {
 	const list = pages.join(", ");
 	const subject = pages.length === 1 ? `page ${list} has` : `pages ${list} have`;
-	return `OCR Preview: No text layer added to "${source.basename}" — ${subject} fewer than 50 characters of text. The PDF is unchanged.`;
+	return `OCR Text Layer: No text layer added to "${source.basename}" — ${subject} fewer than 50 characters of text. The PDF is unchanged.`;
 }
 
 /**
@@ -98,7 +97,7 @@ async function usableEngine(engine: OcrEngine, host: TextLayerHost): Promise<Ocr
 	const problem = await host.checkEngine(engine);
 	if (problem === null) return engine;
 	host.notify(
-		`OCR Preview: This run uses Automatic, because Apple Vision + RapidOCR (Paddle fast) cannot run here — ${problem.replace(/\.$/, "")}. ` +
+		`OCR Text Layer: This run uses Automatic, because Apple Vision + RapidOCR (Paddle fast) cannot run here — ${problem.replace(/\.$/, "")}. ` +
 			"Choose another engine in the settings.",
 	);
 	return "auto";
@@ -110,7 +109,7 @@ async function usableEngine(engine: OcrEngine, host: TextLayerHost): Promise<Ocr
  */
 export async function runAddTextLayer(
 	source: PdfSource,
-	controller: Pick<ConversionController, "ensureIdle" | "runOcr">,
+	controller: Pick<OcrRunController, "ensureIdle" | "runOcr">,
 	host: TextLayerHost,
 	allowPages?: string,
 ): Promise<void> {
@@ -124,7 +123,7 @@ export async function runAddTextLayer(
 	const keepOriginal = await host.originalSlot(source.path.split("/").pop() ?? source.path);
 	if (keepOriginal === null) {
 		host.notify(
-			`OCR Preview: No text layer added to "${source.basename}" — there is no place to keep the original for the trash. The PDF is unchanged.`,
+			`OCR Text Layer: No text layer added to "${source.basename}" — there is no place to keep the original for the trash. The PDF is unchanged.`,
 		);
 		return;
 	}
@@ -137,7 +136,7 @@ export async function runAddTextLayer(
 
 async function run(
 	source: PdfSource,
-	controller: Pick<ConversionController, "ensureIdle" | "runOcr">,
+	controller: Pick<OcrRunController, "ensureIdle" | "runOcr">,
 	host: TextLayerHost,
 	engine: OcrEngine,
 	keepOriginal: string,
@@ -168,7 +167,7 @@ async function run(
 	}
 	host.notify(
 		(await host.trashOriginal(keepOriginal))
-			? `OCR Preview: Text layer added — ${source.path}. The original is in the trash.`
-			: `OCR Preview: Text layer added — ${source.path}. The original could not be moved to the trash; it is at ${keepOriginal}.`,
+			? `OCR Text Layer: Text layer added — ${source.path}. The original is in the trash.`
+			: `OCR Text Layer: Text layer added — ${source.path}. The original could not be moved to the trash; it is at ${keepOriginal}.`,
 	);
 }
