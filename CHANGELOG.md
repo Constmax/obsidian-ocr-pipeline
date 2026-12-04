@@ -5,6 +5,46 @@ CLIs it runs. Versions are git tags without a `v` prefix; the GitHub release
 of each tag carries `main.js`, `manifest.json`, `styles.css` and a zip of the
 plugin folder.
 
+## Unreleased
+
+### Changed
+
+- `setup.sh` stops on Intel Macs, macOS before 13 and Linux, asks before it
+  installs Homebrew, warns when `VAULT_ROOT` points to no vault, and writes the
+  PATH line only for zsh (prints it for bash and fish) (#228).
+- **PaddleOCR defaults to fast mode** (`--paddle-mode fast`: Apple Vision
+  reads, PP-OCRv5 re-reads citation lines) in the CLIs and in
+  `ocrmypdf_paddle`; `--paddle-mode accurate` stays available (#224). The
+  plugin already ran fast mode.
+- `reprocess-raw` always runs the `pdf-combine.sh` next to it, never
+  `~/bin/pdf-combine` from another checkout (#225).
+
+### Added
+
+- `npm run lint` fails on any warning (#226). CI runs with read-only
+  permissions, cancels a superseded run, and checks the shellcheck download
+  against its checksum (#229).
+- README: the engine table names `auto`/PaddleOCR, and a list of known limits
+  (#230).
+- The Stage-1 venv is installed from `requirements/ocrmypdf.lock` (hashes,
+  no upgrades), so a rerun of `setup.sh` installs exactly what the checkout
+  pins; a test keeps every other OCRmyPDF pin equal to the lock (#227).
+- `uninstall.sh` removes what `setup.sh` installed and lists the Homebrew
+  packages it leaves (#228).
+- `reprocess-raw --version` prints the version, the CLI contract version and
+  the commit. At startup the plugin compares it with its own version and
+  names `./setup.sh` when they differ (#225).
+- `ocrmypdf_paddle` carries the same version as the plugin.
+- Plugin setting **Save result**: replace the original (default), or write a
+  copy `<name>-ocr.pdf` next to it or into a copy folder (folder suggestions
+  while typing); an existing file is never overwritten. A ribbon button (and
+  the command **Switch between replacing the PDF and making a copy**) toggles
+  replace and copy. Copies run `reprocess-raw --output <copy> --text-only`
+  (#263).
+- `reprocess-raw --output … --text-only` applies the in-place safeguards
+  (text layer only, page-rewriting flags refused, a PDF whose pages all have
+  text refused); `--text-only` alone is a usage error (#263).
+
 ## 0.5.0 (preview)
 
 First release. A preview for testing; 0.9.0 is the release candidate for the
@@ -19,17 +59,6 @@ small circle, 1.0.0 follows its feedback (tracking issue #234).
   **Add text layer to PDF**): writes an invisible, searchable text
   layer into the PDF in place. The replaced original goes to the system trash (or the vault's `.trash`);
   a PDF whose pages all have text already is refused.
-- Setting **Save result**: replace the original (default), or write a copy
-  `<name>-ocr.pdf` next to it or into a copy folder (folder suggestions while
-  typing); an existing file is never overwritten. A ribbon button (and the
-  command **Switch between replacing the PDF and making a copy**) toggles
-  replace and copy. Copies run `reprocess-raw --output <copy> --text-only`.
-
-### CLI
-
-- `reprocess-raw --text-only` now needs `--output` or `--in-place`; with
-  `--output` it applies the in-place safeguards (text layer only, page-
-  rewriting flags refused, a PDF whose pages all have text refused).
 - Settings: the OCR engine, and an installation check that names a missing
   CLI and how to install it.
 

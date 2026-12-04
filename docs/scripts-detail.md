@@ -7,7 +7,7 @@ All three scripts share these flags:
 | Flag | Default | Meaning |
 |---|---|---|
 | `--engine auto\|apple\|tesseract\|paddle` | `auto` | OCR engine selection |
-| `--paddle-mode accurate\|fast` | `accurate` | PaddleOCR mode; only with `--engine paddle` |
+| `--paddle-mode accurate\|fast` | `fast` | PaddleOCR mode; only with `--engine paddle` |
 | `--dpi N` | `300` | Pre-OCR downscaling (0 = disabled) |
 | `--jobs N` | by RAM (1–4) | Parallel OCR workers |
 | `--split-columns` | off | Automatically detect two-column pages, split, then re-merge back into original page layout (ignored with `--engine paddle`) |
@@ -93,7 +93,7 @@ On failure the gate walks a fixed fallback matrix:
 | Tesseract | Tesseract with column split | Apple Vision (if installed) |
 | PaddleOCR | Apple Vision, or Tesseract without it | Tesseract, after Apple Vision (#198) |
 
-The column-split retry needs `pikepdf`, re-merges to the original format and is skipped when `--split-columns` already splits. PaddleOCR never splits: it orders both columns itself, and `--split-columns`/`--split-columns-all` with `--engine paddle` are ignored with a warning, for the fallback engine too (#153; split mode cost words and order in `bench/ERGEBNIS.md`, Nachtrag 26). An engine switch re-runs OCR on the same pre-OCR input with the first attempt's text handling: `--skip-text` unless the run asked for `--force-ocr`, so pages that already carry text are not rasterized (#215). A gate failure caused by a bad existing text layer is therefore not repaired by the fallback; rerun with `--force-ocr` (CLI only: the plugin never passes it). Every switch is printed on stderr with its reason (`🔄 Fallback: PaddleOCR accurate → Apple Vision (quality gate failed)`), and the summary names the engine that produced the file (`pdf-auto`: per file, plus a fallback count). If every attempt fails, no file is written, and the run's last `❌` line names why (#217): `❌ Quality gate failed: <metric> — no file written` when an attempt produced a result (the metric of the last one, e.g. `only 0 characters per page (min: 200)`, or `(min: 1)` from `reprocess-raw`), `❌ OCR failed on every attempt — no file written` when every OCR run failed. `pdf-combine`, `pdf-workflow` and `reprocess-raw` add no `❌` line after it.
+The column-split retry needs `pikepdf`, re-merges to the original format and is skipped when `--split-columns` already splits. PaddleOCR never splits: it orders both columns itself, and `--split-columns`/`--split-columns-all` with `--engine paddle` are ignored with a warning, for the fallback engine too (#153; split mode cost words and order in `bench/ERGEBNIS.md`, Nachtrag 26). An engine switch re-runs OCR on the same pre-OCR input with the first attempt's text handling: `--skip-text` unless the run asked for `--force-ocr`, so pages that already carry text are not rasterized (#215). A gate failure caused by a bad existing text layer is therefore not repaired by the fallback; rerun with `--force-ocr` (CLI only: the plugin never passes it). Every switch is printed on stderr with its reason (`🔄 Fallback: PaddleOCR fast → Apple Vision (quality gate failed)`), and the summary names the engine that produced the file (`pdf-auto`: per file, plus a fallback count). If every attempt fails, no file is written, and the run's last `❌` line names why (#217): `❌ Quality gate failed: <metric> — no file written` when an attempt produced a result (the metric of the last one, e.g. `only 0 characters per page (min: 200)`, or `(min: 1)` from `reprocess-raw`), `❌ OCR failed on every attempt — no file written` when every OCR run failed. `pdf-combine`, `pdf-workflow` and `reprocess-raw` add no `❌` line after it.
 
 ### Multi-Part File Detection
 
@@ -158,6 +158,7 @@ Alphanumeric with Natural Sort. Use numerical prefixes for explicit ordering: `0
 ```bash
 reprocess-raw <raw-pdf-file> [--output FILE [--text-only] | --in-place [--keep-original FILE]] [pdf-combine-options] [--min-chars N] [--allow-pages LIST]
 reprocess-raw --check-engine [--engine E] [--paddle-mode M]
+reprocess-raw --version
 ```
 
 Wrapper around `pdf-combine` for the scenario "re-process an existing `raw/` file with the updated pipeline" (e.g. after bug fixes). Workflow:
@@ -193,6 +194,10 @@ For shell callers who want to keep the original. The same checks run, but the so
 ### Engine check: `--check-engine`
 
 Resolves the engine exactly as a run would and exits without reading or writing a file: `0` when a run would start on that engine here (prints `🧠 Engine: …`), `4` (`check-failed`) with the reason on stderr otherwise. The plugin runs `reprocess-raw --check-engine --engine paddle --paddle-mode fast` before it offers PaddleOCR (contract: `stage1.checkEngine` in `contracts/cli-contract.json`). It also fails when a tool a run needs is missing: `ocrmypdf`, `qpdf`, `gs`, `pdftotext`, and `tesseract`, which OCRmyPDF 17.8 needs with every engine plugin (a run checks the same tools before it starts), or `pikepdf`, which the B5 gate of `--in-place` and `--output` needs (#217). For PaddleOCR the check covers what a run needs before its first page: the plugin loads, and `ocrmypdf --plugin ocrmypdf_paddle --paddle-check <mode>` reports the pinned runtime, the model files and (fast mode) Apple Vision ready.
+
+### Version: `--version`
+
+Prints `reprocess-raw <version> (contract <n>, commit <sha>)` and exits `0` without reading anything else: the version from `plugin/manifest.json` of the same checkout, the CLI contract version and the short commit (`unknown` outside a git checkout). The plugin compares it at startup (#225, `stage1.version`). `reprocess-raw` always runs the `pdf-combine.sh` next to it, never `~/bin/pdf-combine`, so one checkout never mixes with another.
 
 ### `column_tools.py verify-pages`
 

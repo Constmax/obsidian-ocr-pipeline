@@ -21,6 +21,9 @@ installiert. Architekturentscheidung: [docs/plugin-roadmap.md](docs/plugin-roadm
 
 - Mac mit Apple Silicon, macOS 13 oder neuer
 - Obsidian (Desktop) 1.11 oder neuer
+- zsh als Shell (macOS-Standard); für bash und fish gibt `setup.sh` die
+  PATH-Zeile zum Selbsteintragen aus
+- Linux, Windows und Intel-Macs werden nicht unterstützt
 
 ## Installation
 
@@ -62,6 +65,12 @@ VAULT_ROOT=~/Pfad/zu/deinem/Vault ./setup.sh
 `ocr-text-layer/`. Den Ordner nach `<Vault>/.obsidian/plugins/` kopieren
 genügt für ein Plugin-Update, solange die Werkzeuge schon installiert sind;
 für eine Erstinstallation braucht es trotzdem `setup.sh`.
+
+**Deinstallieren:** `VAULT_ROOT=~/Pfad/zu/deinem/Vault ./uninstall.sh` zeigt,
+was `setup.sh` angelegt hat, und entfernt es nach Rückfrage (Links in
+`~/bin`, venvs, Modell-Cache, die markierten Zeilen in `~/.zshrc`, das
+Plugin). Homebrew und seine Pakete bleiben; den passenden `brew
+uninstall`-Befehl gibt das Skript aus.
 
 Wenn etwas schiefgeht: [docs/installation.md](docs/installation.md).
 
@@ -144,10 +153,15 @@ Komplette Flag-Referenz: [docs/scripts-detail.md](docs/scripts-detail.md).
 
 ### OCR-Engine wählen
 
+Ohne `--engine` gilt `auto`: PaddleOCR im schnellen Modus (Apple Vision liest,
+PP-OCRv5 liest Zitatzeilen nach), wenn es eingerichtet ist, sonst Apple Vision,
+sonst Tesseract. Das Plugin macht es genauso.
+
 | Situation | Engine | Grund |
 |---|---|---|
+| Normalfall, auch zweispaltig | `auto` (= `paddle` fast) | im Stufe-1-Benchmark übernommen (#71), hält zwei Spalten in Lesereihenfolge |
 | Fließtext, Urteile, saubere Scans | `apple` | schnell, exzellente Umlaute |
-| Zweispaltiges Layout (Hemmer, Kaiser) | `tesseract` + `--split-columns` | Vision verliert die Spaltenstruktur |
+| Zweispaltig, ohne PaddleOCR (Hemmer, Kaiser) | `tesseract` + `--split-columns` | Vision allein verliert die Spaltenstruktur |
 | Handschriftliche Notizen | `apple` | Vision liest Handschrift, Tesseract nicht |
 | Tabellen mit Gitternetz | `tesseract` | PSM 1 erkennt Zellstruktur besser |
 
@@ -171,7 +185,7 @@ einem `git pull`, ausdrücklich **kein paralleler Installationsweg**:
 
 ```bash
 ./install.sh                                # Stufe-1-Symlinks nach ~/bin + Prüfung
-VAULT_ROOT=~/JuraExamenVault plugin/install-plugin.sh --enable   # Plugin (Stufe 3)
+VAULT_ROOT=<vault> plugin/install-plugin.sh --enable   # Plugin (Stufe 3)
 ```
 
 - `install.sh` verlinkt `pdf-auto`, `pdf-combine`, `pdf-workflow`,
@@ -187,7 +201,8 @@ VAULT_ROOT=~/JuraExamenVault plugin/install-plugin.sh --enable   # Plugin (Stufe
 Systempakete installiert `setup.sh` über das `brew bundle` aus dem
 [Brewfile](Brewfile). `ocrmypdf` steht dort bewusst **nicht**: der brew-Build
 hat auf macOS den pyexpat-Bug — ocrmypdf kommt deshalb aus einem eigenen
-Python-3.12-venv (`~/.venvs/ocrmypdf`, via uv). `poppler` (pdfinfo,
+Python-3.12-venv (`~/.venvs/ocrmypdf`, via uv), installiert aus dem Lockfile
+`requirements/ocrmypdf.lock`. `poppler` (pdfinfo,
 pdftotext) gehört dagegen dazu. Troubleshooting:
 [docs/installation.md](docs/installation.md).
 
@@ -204,6 +219,8 @@ docs/            Installation, Flag-Referenz, CLI-Vertrag, Plugin,
                  Pläne (stage1-ui, paddle-textlayer), Vault-Integration des Skills
 skill/           Claude-Code-Skill (SKILL.md) zum Einbinden in einen Vault
 setup.sh         Einmal-Setup (Einstiegstür): Brewfile + venvs + Links + Plugin
+uninstall.sh     entfernt, was setup.sh angelegt hat (außer Homebrew-Paketen)
+requirements/    Lockfile des ocrmypdf-venvs (ocrmypdf.in → ocrmypdf.lock)
 CHANGELOG.md     Änderungen je Version
 Brewfile         Systempakete für das Setup (brew bundle)
 Makefile         make check / make test-fast — dieselben Schritte wie die CI
@@ -247,6 +264,18 @@ Stufe 2 (`pdf2md`, PDF → Markdown) und die Markdown-Begutachtung im Plugin
 sind archiviert: Der Git-Tag `pdf2md-archiv` hält den letzten Stand samt
 Historie (`git checkout pdf2md-archiv`); ihre Messungen stehen weiter in
 [bench/ERGEBNIS.md](bench/ERGEBNIS.md).
+
+Bekannte Grenzen:
+
+- Um 90° gedrehte Seiten werden nicht aufgerichtet
+  ([#152](https://github.com/Constmax/obsidian-ocr-pipeline/issues/152)).
+- Bei stark gewölbten Spalten können schräge Zeilen innerhalb einer Zeile die
+  Reihenfolge tauschen
+  ([#246](https://github.com/Constmax/obsidian-ocr-pipeline/issues/246)).
+- Der Kopie-Weg der CLIs mit Herunterrechnen kann eine Anmerkung mit
+  kaputtem Erscheinungsbild verlieren
+  ([#243](https://github.com/Constmax/obsidian-ocr-pipeline/issues/243)); das
+  Plugin schreibt nur die Textebene und rechnet nicht herunter.
 
 Offene Fehler, was noch nicht gebaut ist und die Reihenfolge stehen in den
 [GitHub-Issues](https://github.com/Constmax/obsidian-ocr-pipeline/issues); die

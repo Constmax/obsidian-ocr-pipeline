@@ -139,19 +139,20 @@ def test_paddle_arguments(box):
     assert result.returncode == 0, result.stdout + result.stderr
     assert box.files()["out.pdf"] == "paddle(a)"
     [call] = _ocr_calls(box)
-    assert "--plugin ocrmypdf_paddle --paddle-mode accurate " in call, call
+    # fast is the default mode (#224).
+    assert "--plugin ocrmypdf_paddle --paddle-mode fast " in call, call
     # One OCR job, whatever --jobs says; no Tesseract tuning.
     assert "--jobs 1 " in call and "--jobs 4" not in call, call
     assert "--tesseract-pagesegmode" not in call, call
-    assert _engine_line(result) == "PaddleOCR accurate (manual)"
+    assert _engine_line(result) == "PaddleOCR fast (manual)"
 
 
-def test_paddle_fast_mode(box):
-    result = _combine(box, "--engine", "paddle", "--paddle-mode", "fast", paddle="1")
+def test_paddle_accurate_mode(box):
+    result = _combine(box, "--engine", "paddle", "--paddle-mode", "accurate", paddle="1")
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "--paddle-mode fast " in _ocr_calls(box)[0]
-    assert _engine_line(result) == "PaddleOCR fast (manual)"
+    assert "--paddle-mode accurate " in _ocr_calls(box)[0]
+    assert _engine_line(result) == "PaddleOCR accurate (manual)"
 
 
 @pytest.mark.parametrize("engine,message", [
@@ -291,8 +292,8 @@ def test_fallback_is_reported_with_its_reason(box, fake, reason):
     result = _combine(box, "--engine", "paddle", apple="1", paddle="1", **fake)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert f"🔄 Fallback: PaddleOCR accurate → Apple Vision ({reason})" in result.stderr
-    assert _engine_line(result) == f"Apple Vision (fallback from PaddleOCR accurate: {reason})"
+    assert f"🔄 Fallback: PaddleOCR fast → Apple Vision ({reason})" in result.stderr
+    assert _engine_line(result) == f"Apple Vision (fallback from PaddleOCR fast: {reason})"
 
 
 def test_split_retry_is_named_in_the_summary(box):

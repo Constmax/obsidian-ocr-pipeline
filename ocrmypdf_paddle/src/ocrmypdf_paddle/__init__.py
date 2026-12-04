@@ -29,7 +29,7 @@ from ocrmypdf_paddle import apple, runtime
 from ocrmypdf_paddle.hocr import render_page
 from ocrmypdf_paddle.ordering import order_lines
 
-__version__ = "0.1.0"
+__version__ = "0.5.0"
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ DEBUG_DIR_ENV = "OCRMYPDF_PADDLE_DEBUG_DIR"
 #: --paddle-mode values: RapidOCR alone, or Apple Vision with citation lines
 #: re-read by RapidOCR.
 MODES = ("accurate", "fast")
-DEFAULT_MODE = "accurate"
+DEFAULT_MODE = "fast"
 
 _recognizer = runtime.Recognizer()
 # Both modes share one RapidOCR pipeline; fast mode only re-reads lines.
@@ -66,7 +66,7 @@ def add_options(parser):
         "--paddle-mode",
         choices=MODES,
         default=DEFAULT_MODE,
-        help="accurate: PP-OCRv5 reads the whole page (default). fast: Apple Vision "
+        help="accurate: PP-OCRv5 reads the whole page. fast (default): Apple Vision "
         "reads the page and PP-OCRv5 re-reads only citation lines; macOS only.",
     )
     group.add_argument(

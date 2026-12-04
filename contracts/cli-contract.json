@@ -1,5 +1,6 @@
 {
   "comment": "Seam between the Stage-1 CLIs (bin/) and the Obsidian plugin (Issue #55). Both test suites read this file; docs/cli-contract.md explains it.",
+  "contractVersion": 1,
   "exitCodes": {
     "success": 0,
     "error": 1,
@@ -26,6 +27,11 @@
       "command": "reprocess-raw.sh scan.pdf --in-place",
       "line": "❌ Quality gate failed: only 0 characters per page (min: 1) — no file written",
       "reason": "Quality gate failed: only 0 characters per page (min: 1) — no file written"
+    },
+    "version": {
+      "comment": "Issue #225: the plugin compares the CLI's version and contract version with its own once per session. `pattern` is a regular expression for the one stdout line; groups: version, contract version, commit.",
+      "args": ["--version"],
+      "pattern": "^reprocess-raw (\\S+) \\(contract (\\d+), commit (\\S+)\\)$"
     },
     "checkEngine": {
       "comment": "Issue #73: the plugin offers PaddleOCR only when this check exits 0 (success); check-failed carries the reason on stderr.",

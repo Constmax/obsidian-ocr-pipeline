@@ -30,9 +30,20 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 # shellcheck source=./pdf-lib.sh
 source "$SCRIPT_DIR/pdf-lib.sh"
 
-PDF_COMBINE="$HOME/bin/pdf-combine"
-if [ ! -x "$PDF_COMBINE" ]; then
-    PDF_COMBINE="$SCRIPT_DIR/pdf-combine.sh"
+# Always the sibling script: ~/bin/pdf-combine may belong to another checkout
+# with another version (#225).
+PDF_COMBINE="$SCRIPT_DIR/pdf-combine.sh"
+
+# --version: the release version (plugin/manifest.json, the one version of the
+# checkout), the CLI contract version and the commit, in the line format that
+# contracts/cli-contract.json pins (stage1.version, #225).
+if [ "${1:-}" = "--version" ]; then
+    REPO_DIR="$(dirname "$SCRIPT_DIR")"
+    version="$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$REPO_DIR/plugin/manifest.json" 2>/dev/null | head -1)"
+    contract="$(sed -n 's/^[[:space:]]*"contractVersion"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$REPO_DIR/contracts/cli-contract.json" 2>/dev/null | head -1)"
+    commit="$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || true)"
+    echo "reprocess-raw ${version:-unknown} (contract ${contract:-0}, commit ${commit:-unknown})"
+    exit 0
 fi
 
 # --check-engine [--engine E] [--paddle-mode M]: is the engine usable here?
@@ -48,6 +59,7 @@ if [ $# -lt 1 ]; then
     cat <<EOF
 Usage: $(basename "$0") <raw-pdf-file> [--output FILE [--text-only] | --in-place [--keep-original FILE]] [pdf-combine-options] [--min-chars N] [--allow-pages LIST]
        $(basename "$0") --check-engine [--engine E] [--paddle-mode M]
+       $(basename "$0") --version
 
 Re-processes an existing raw/ PDF file using the current pipeline
 and accepts the result ONLY after passing B5 verification:

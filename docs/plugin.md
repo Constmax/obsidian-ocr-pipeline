@@ -102,6 +102,12 @@ One tab, desktop only; Obsidian on mobile shows a desktop-only notice instead.
   (`~/bin`, `/usr/local/bin`, then `PATH`) and runs `reprocess-raw
   --check-engine` for the chosen engine on the button.
 
+**Version check (#225):** once per session, when the workspace layout is
+ready, the plugin runs `reprocess-raw --version`. When the CLIs carry another
+version or contract than the plugin, or are older than #225, a notice names
+both versions and says to run `./setup.sh` in the checkout of the same
+version. A missing `reprocess-raw` stays silent there.
+
 PaddleOCR (#73) runs as `--engine paddle --paddle-mode fast` and appears in the
 list only after `reprocess-raw --check-engine` passes on this machine (the
 settings tab runs it each time it opens); otherwise the setting names the

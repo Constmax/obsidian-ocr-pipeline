@@ -9,7 +9,8 @@ record: the steps below describe the intent, and the *Implemented in* notes
 say where the code landed. Current behavior is documented in
 [`plugin.md`](plugin.md) and [`scripts-detail.md`](scripts-detail.md).
 PaddleOCR in the engine setting (#73): implemented, fast mode only, offered
-where `reprocess-raw --check-engine` passes; #71 decides whether it stays.
+where `reprocess-raw --check-engine` passes; #71 retained it, and since #198
+Automatic prefers it.
 
 **Superseded in part by #180:** the user decided that the action writes the
 text layer into the source PDF instead of a sibling copy. The action is now
