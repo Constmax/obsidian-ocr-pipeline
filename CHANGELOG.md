@@ -19,6 +19,11 @@ small circle, 1.0.0 follows its feedback (tracking issue #234).
   **Add text layer to PDF**): writes an invisible, searchable text
   layer into the PDF in place. The replaced original goes to the system trash (or the vault's `.trash`);
   a PDF whose pages all have text already is refused.
+- Setting **Save result**: replace the original (default), or write a copy
+  `<name>-ocr.pdf` next to it or into a copy folder (folder suggestions while
+  typing); an existing file is never overwritten. A ribbon button (and the
+  command **Switch between replacing the PDF and making a copy**) toggles
+  replace and copy. Copies run `reprocess-raw --output <copy> --text-only`.
 - Settings: the OCR engine, and an installation check that names a missing
   CLI and how to install it.
 
