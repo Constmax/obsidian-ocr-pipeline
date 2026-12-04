@@ -87,7 +87,7 @@ Reference docs describe what the code does now. Update them in the same PR as
 the code:
 
 - `docs/scripts-detail.md`: flags of Stage 1
-- `docs/review-view.md`: the plugin's views, commands, settings, folder model
+- `docs/plugin.md`: the plugin's action, settings and smoke test
 - `docs/installation.md`: setup troubleshooting, which venv holds what
 - `docs/vault-integration.md`, `docs/log-und-git.md`,
   `skill/SKILL.md`: vault-side conventions for the Claude skill (the vault

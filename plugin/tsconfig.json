@@ -17,5 +17,5 @@
 		"noEmit": true,
 		"lib": ["ES2021", "DOM", "DOM.Iterable"]
 	},
-	"include": ["src/**/*.ts", "types/**/*.d.ts", "test/**/*.ts"]
+	"include": ["src/**/*.ts", "test/**/*.ts"]
 }

@@ -157,11 +157,12 @@ VAULT_ROOT=~/JuraExamenVault plugin/install-plugin.sh --enable
 - Copying is default: when vault lives in iCloud Drive, symlinks can lose
   files. `--symlink` remains a dev opt-in (local only, never iCloud).
 - `--enable` also enables the plugin in `community-plugins.json` and disables
-  the pre-rename id `ocr-vorschau`. Without it: Settings → Community Plugins →
-  Enable "OCR Preview". Reload once (`Cmd+R`) either way.
-- Usage: [review-view.md](review-view.md).
-- Settings → OCR Preview → General → **Check installation** runs the Stage-1 checks
-  from inside Obsidian, with Obsidian's `PATH`.
+  the earlier ids `ocr-vorschau` and `ocr-preview`; their folders under
+  `.obsidian/plugins/` can be deleted. Without it: Settings → Community
+  Plugins → Enable "OCR Text Layer". Reload once (`Cmd+R`) either way.
+- Usage: [plugin.md](plugin.md).
+- Settings → OCR Text Layer → **Check installation** runs `reprocess-raw
+  --check-engine` from inside Obsidian, with Obsidian's `PATH`.
 
 ## Verification
 

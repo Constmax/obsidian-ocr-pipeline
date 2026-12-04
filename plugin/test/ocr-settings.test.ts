@@ -14,14 +14,14 @@ test("defaults: automatic engine", () => {
 
 test("saved values survive a reload through data.json", () => {
 	for (const ocrEngine of OCR_ENGINES) {
-		const saved = { previewFolder: "_ocr-preview", ocrEngine };
+		const saved = { ocrEngine };
 		const reloaded = JSON.parse(JSON.stringify(saved)) as unknown;
 		assert.deepEqual(parseOcrSettings(reloaded), { ocrEngine });
 	}
 });
 
-test("data from before these settings existed gets the defaults", () => {
-	for (const saved of [{ previewFolder: "_ocr-preview", syncAktiv: true }, {}, null, undefined, "garbage"]) {
+test("no saved data, or data without an engine, gets the defaults", () => {
+	for (const saved of [{ otherKey: true }, {}, null, undefined, "garbage"]) {
 		assert.deepEqual(parseOcrSettings(saved), DEFAULT_OCR_SETTINGS, JSON.stringify(saved));
 	}
 });
@@ -35,7 +35,7 @@ test("an invalid engine falls back to the default", () => {
 test("only the OCR field is returned; settings removed in #180 drop out", () => {
 	assert.deepEqual(
 		Object.keys(
-			parseOcrSettings({ ocrEngine: "apple", splitColumns: true, maxDpi: 300, previewFolder: "x" }),
+			parseOcrSettings({ ocrEngine: "apple", splitColumns: true, maxDpi: 300 }),
 		),
 		["ocrEngine"],
 	);

@@ -1,141 +1,33 @@
-// Plugin entry point: registration of view, commands, ribbon, file menu,
-// and vault listeners that trigger reconciliation. PDF conversion is
-// delegated to the ConversionController.
+// Plugin entry point: the "Add OCR text layer" command, its PDF file-menu
+// entry, the progress status-bar item and the settings tab. The run itself is
+// delegated to the OcrRunController.
 
-import { Menu, Notice, Plugin, TAbstractFile, TFile } from "obsidian";
+import { App, Menu, Plugin, SuggestModal, TAbstractFile, TFile } from "obsidian";
 
-import { VIEW_TYPE, OcrComparisonView, PdfSelectModal, PageSelectModal } from "./view.ts";
-import { Inventory } from "./file-actions.ts";
-import { vaultFiles } from "./vault-files.ts";
 import { Settings, SettingsTab, DEFAULT_SETTINGS } from "./settings.ts";
 import { parseOcrSettings } from "./ocr-settings.ts";
-import { ConversionController, pdf2mdExecutable } from "./conversion-controller.ts";
-import { isConvertible } from "./input-formats.ts";
-import { createConversionHost, createTextLayerHost } from "./conversion-host.ts";
+import { OcrRunController } from "./ocr-run.ts";
+import { createOcrRunHost, createTextLayerHost } from "./obsidian-host.ts";
 import { runAddTextLayer, type TextLayerHost } from "./text-layer.ts";
 
-const RECONCILE_DEBOUNCE_MS = 500;
-
-export default class OcrPreviewPlugin extends Plugin {
+export default class OcrTextLayerPlugin extends Plugin {
 	settings: Settings = { ...DEFAULT_SETTINGS };
-	inventory!: Inventory;
-	conversion!: ConversionController;
+	ocr!: OcrRunController;
 	private textLayerHost!: TextLayerHost;
 
-	private reconcileTimer: number | null = null;
-	private markInventoryReady!: () => void;
-	/** Resolves after the first reconcile; a restored view waits for it before opening. */
-	readonly inventoryReady = new Promise<void>((done) => {
-		this.markInventoryReady = done;
-	});
-
 	async onload(): Promise<void> {
-		this.inventory = new Inventory(vaultFiles(this.app), () => this.settings);
 		const progressStatus = this.addStatusBarItem();
 		progressStatus.addClass("mod-clickable");
-		progressStatus.setAttribute("aria-label", "Show conversion progress");
+		progressStatus.setAttribute("aria-label", "Show OCR progress");
 		progressStatus.hide();
-		this.conversion = new ConversionController(
-			createConversionHost(
-				this.app,
-				() => this.inventory,
-				() => this.settings,
-				(entryName) => this.revealView(entryName),
-				progressStatus,
-			),
-			{ resolveExecutable: () => pdf2mdExecutable(this.settings.pdf2mdPath) },
-		);
+		this.ocr = new OcrRunController(createOcrRunHost(this.app, progressStatus));
 		this.textLayerHost = createTextLayerHost(this.app, () => this.settings);
 		await this.loadSettings();
-		await this.inventory.load();
-
-		this.registerView(VIEW_TYPE, (leaf) => new OcrComparisonView(leaf, this));
-
-		this.app.workspace.onLayoutReady(async () => {
-			try {
-				await this.inventory.start();
-			} finally {
-				this.markInventoryReady();
-			}
-			for (const view of this.openViews()) view.update();
-		});
-
-		const relevant = (file: TAbstractFile): boolean =>
-			file instanceof TFile && file.extension === "md" && this.isPreviewFile(file);
-		const trigger = () => this.triggerReconcile();
-
-		this.registerEvent(
-			this.app.vault.on("create", (file) => {
-				if (relevant(file)) trigger();
-			}),
-		);
-		this.registerEvent(
-			this.app.vault.on("delete", (file) => {
-				if (relevant(file)) trigger();
-			}),
-		);
-		this.registerEvent(
-			this.app.vault.on("rename", (file, oldPath) => {
-				if (!(file instanceof TFile) || file.extension !== "md") return;
-				if (!this.isPreviewPath(oldPath) && !this.isPreviewFile(file)) return;
-				this.inventory.trackPathChange(file.path, oldPath);
-				trigger();
-			}),
-		);
-		this.registerEvent(
-			this.app.vault.on("modify", (file) => {
-				if (!(file instanceof TFile)) return;
-				if (file.extension !== "md") return;
-				if (!this.isPreviewFile(file)) return;
-				for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-					if (leaf.view instanceof OcrComparisonView) void leaf.view.onFileModified(file);
-				}
-				trigger();
-			}),
-		);
-		this.registerEvent(
-			this.app.metadataCache.on("changed", (file) => {
-				if (!(file instanceof TFile)) return;
-				if (file.extension !== "md") return;
-				if (!this.isPreviewFile(file)) return;
-				trigger();
-			}),
-		);
-
-		this.addRibbonIcon("columns-3", "Open OCR comparison", () => {
-			void this.revealView();
-		});
 
 		this.addCommand({
-			id: "abgleich-oeffnen",
-			name: "Open OCR comparison",
-			callback: () => void this.revealView(),
-		});
-		this.addCommand({
-			id: "abgleich-weiter",
-			name: "Jump to next preview entry",
-			callback: () => void this.jumpToNextPreview(),
-		});
-		this.addCommand({
-			id: "pdf-konvertieren-und-abgleich",
-			name: "Convert PDF and open in OCR comparison",
-			callback: () => void this.selectPdfAndConvert(),
-		});
-		this.addCommand({
-			id: "create-searchable-copy",
-			name: "Add OCR text layer",
+			id: "add-text-layer",
+			name: "Add text layer to PDF",
 			callback: () => this.selectPdfForTextLayer(),
-		});
-
-		this.addCommand({
-			id: "mark-page-as-wrong",
-			name: "Mark page as wrong",
-			checkCallback: (checking) => {
-				const view = this.app.workspace.getActiveViewOfType(OcrComparisonView);
-				if (view === null || !view.canMarkPage()) return false;
-				if (!checking) view.markCurrentPage();
-				return true;
-			},
 		});
 
 		this.registerEvent(
@@ -148,153 +40,31 @@ export default class OcrPreviewPlugin extends Plugin {
 	}
 
 	onunload(): void {
-		if (this.reconcileTimer !== null) window.clearTimeout(this.reconcileTimer);
-		this.conversion?.dispose();
-		void this.inventory?.saveImmediately();
+		this.ocr?.dispose();
 	}
 
 	async loadSettings(): Promise<void> {
-		const saved = (await this.loadData()) as Record<string, unknown> | null;
-		if (saved) {
-			const loaded: Partial<Settings> = {};
-			const str = (k: string): string | undefined => {
-				const val = saved[k];
-				return typeof val === "string" ? val : undefined;
-			};
-			const previewFolder = str("previewFolder");
-			if (previewFolder) loaded.previewFolder = previewFolder;
-
-			const acceptedFolder = str("acceptedFolder");
-			if (acceptedFolder) loaded.acceptedFolder = acceptedFolder;
-
-			const rejectedFolder = str("rejectedFolder");
-			if (rejectedFolder) loaded.rejectedFolder = rejectedFolder;
-
-			const statusFile = str("statusFile");
-			if (statusFile) loaded.statusFile = statusFile;
-
-			if (saved["markdownView"]) loaded.markdownView = saved["markdownView"] as "rendered" | "source";
-
-			const operationMode = str("operationMode");
-			if (operationMode) loaded.operationMode = operationMode === "workbench" ? "workbench" : "review-flow";
-
-			if (saved["columnWidths"]) loaded.columnWidths = saved["columnWidths"] as [number, number, number];
-
-			if (typeof saved["syncActive"] === "boolean") loaded.syncActive = saved["syncActive"];
-
-			const pdf2mdPath = str("pdf2mdPath");
-			if (pdf2mdPath !== undefined) loaded.pdf2mdPath = pdf2mdPath;
-
-			// OCR engine and column split: data from before these settings and
-			// invalid values (e.g. an engine this version does not offer) fall
-			// back to the defaults field by field.
-			Object.assign(loaded, parseOcrSettings(saved));
-
-			this.settings = { ...DEFAULT_SETTINGS, ...loaded };
-		} else {
-			this.settings = { ...DEFAULT_SETTINGS };
-		}
+		// Invalid values (e.g. an engine this version does not offer) fall back
+		// to the defaults field by field.
+		this.settings = { ...DEFAULT_SETTINGS, ...parseOcrSettings(await this.loadData()) };
 	}
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
 	}
 
-	triggerReconcile(): void {
-		if (this.reconcileTimer !== null) window.clearTimeout(this.reconcileTimer);
-		this.reconcileTimer = window.setTimeout(() => {
-			this.reconcileTimer = null;
-			void this.inventory.reconcile().then(() => {
-				for (const view of this.openViews()) view.update();
-			});
-		}, RECONCILE_DEBOUNCE_MS);
-	}
-
-	/**
-	 * All comparison views that are actually instantiated. Leaves in the
-	 * background are deferred (Obsidian 1.7.2+) and carry a DeferredView instead
-	 * of ours — those are skipped, they rebuild themselves in onOpen().
-	 */
-	openViews(): OcrComparisonView[] {
-		const views: OcrComparisonView[] = [];
-		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-			if (leaf.view instanceof OcrComparisonView) views.push(leaf.view);
-		}
-		return views;
-	}
-
-	openView(): OcrComparisonView | null {
-		return this.openViews()[0] ?? null;
-	}
-
-	/** Opens the view tab, optionally with an entry. */
-	async revealView(name?: string): Promise<boolean> {
-		const { workspace } = this.app;
-		let leaf = workspace.getLeavesOfType(VIEW_TYPE)[0];
-		if (leaf === undefined) {
-			leaf = workspace.getLeaf("tab");
-			await leaf.setViewState({ type: VIEW_TYPE, active: true });
-		}
-		await workspace.revealLeaf(leaf);
-		// A restored tab is deferred until it is loaded; without this its view is
-		// a DeferredView and the entry below would silently never be opened.
-		await leaf.loadIfDeferred();
-		const view = leaf.view instanceof OcrComparisonView ? leaf.view : null;
-		if (view === null) return false;
-		if (name !== undefined) return await view.openPreview(name);
-		if (view.activeName === null && !view.hasPendingPreview()) {
-			const first = view.firstVisible();
-			if (first !== null) return await view.openPreview(first);
-		}
-		return true;
-	}
-
-	private async jumpToNextPreview(): Promise<void> {
-		try {
-			await this.revealView();
-			const view = this.openView();
-			if (view === null) return;
-			await view.waitForPreview();
-			view.next();
-		} catch (err) {
-			console.error("OCR Preview: Could not open next preview", err);
-			new Notice("OCR Preview: The next preview could not be opened.");
-		}
-	}
-
-	async selectPdfAndConvert(): Promise<void> {
-		if (!this.conversion.ensureIdle()) return;
-		const modal = new PdfSelectModal(
-			this.app,
-			this.app.vault.getFiles().filter(isConvertible),
-			"No PDFs or images in vault.",
-		);
-		modal.setPlaceholder("Search PDF or image for conversion…");
-		modal.onSelection = (file) => this.selectPagesAndConvert(file);
-		modal.open();
-	}
-
-	private selectPagesAndConvert(file: TFile): void {
-		if (!this.conversion.ensureIdle()) return;
-		const pageModal = new PageSelectModal(this.app, file);
-		pageModal.onSelection = (pages) => void this.conversion.run(file, pages);
-		pageModal.open();
-	}
-
-	/** Stage 1 for exactly this PDF: adds the text layer to the PDF itself. */
+	/** Adds the text layer to this PDF itself. */
 	addTextLayer(file: TFile): void {
 		void runAddTextLayer(
 			{ path: file.path, basename: file.basename },
-			this.conversion,
+			this.ocr,
 			this.textLayerHost,
 		);
 	}
 
 	private selectPdfForTextLayer(): void {
-		if (!this.conversion.ensureIdle()) return;
-		// Stage 1 only: `bin/pdf-auto` and the column split assume PDF input,
-		// so this list stays PDF-only while conversion accepts images too
-		// (Issue #100).
+		if (!this.ocr.ensureIdle()) return;
+		// `reprocess-raw` takes PDF input only (Issue #100).
 		const modal = new PdfSelectModal(
 			this.app,
 			this.app.vault.getFiles().filter((f) => f.extension === "pdf"),
@@ -305,52 +75,39 @@ export default class OcrPreviewPlugin extends Plugin {
 	}
 
 	private populateFileMenu(menu: Menu, file: TAbstractFile): void {
-		if (!(file instanceof TFile)) return;
-		if (file.extension === "md" && this.isPreviewFile(file)) {
-			menu.addItem((i) =>
-				i
-					.setTitle("Open in OCR comparison")
-					.setIcon("columns-3")
-					.onClick(() => void this.revealView(file.name)),
-			);
-		} else if (isConvertible(file)) {
-			menu.addItem((i) =>
-				i
-					.setTitle("OCR → Markdown")
-					.onClick(() => this.selectPagesAndConvert(file)),
-			);
-			// Stage 1 is PDF-only (Issue #100), unlike the conversion above.
-			if (file.extension === "pdf") {
-				menu.addItem((i) =>
-					i
-						.setTitle("Add OCR text layer")
-						.setIcon("scan-text")
-						.onClick(() => this.addTextLayer(file)),
-				);
-			}
-			const stem = `${file.basename}.md`;
-			if (this.inventory.entries.some((b) => b.name === stem)) {
-				menu.addItem((i) =>
-					i
-						.setTitle("Open in OCR comparison")
-						.setIcon("columns-3")
-						.onClick(() => void this.revealView(stem)),
-				);
-			}
-		}
-	}
-
-	private isPreviewPath(path: string): boolean {
-		const s = this.settings;
-		const parent = path.slice(0, path.lastIndexOf("/"));
-		return (
-			parent === s.previewFolder ||
-			parent === s.acceptedFolder ||
-			parent === s.rejectedFolder
+		if (!(file instanceof TFile) || file.extension !== "pdf") return;
+		menu.addItem((i) =>
+			i
+				.setTitle("Add OCR text layer")
+				.setIcon("scan-text")
+				.onClick(() => this.addTextLayer(file)),
 		);
 	}
+}
 
-	private isPreviewFile(file: TFile): boolean {
-		return this.isPreviewPath(file.path);
+class PdfSelectModal extends SuggestModal<TFile> {
+	onSelection: ((file: TFile) => void) | null = null;
+
+	constructor(
+		app: App,
+		private pdfs: TFile[],
+	) {
+		super(app);
+		this.emptyStateText = "No PDFs in vault.";
+	}
+
+	getSuggestions(query: string): TFile[] {
+		const q = query.trim().toLowerCase();
+		if (q.length === 0) return this.pdfs.slice(0, 50);
+		return this.pdfs.filter((f) => f.path.toLowerCase().includes(q)).slice(0, 50);
+	}
+
+	renderSuggestion(file: TFile, el: HTMLElement): void {
+		el.createDiv({ text: file.basename });
+		el.createDiv({ cls: "suggestion-note", text: file.path });
+	}
+
+	onChooseSuggestion(file: TFile): void {
+		this.onSelection?.(file);
 	}
 }

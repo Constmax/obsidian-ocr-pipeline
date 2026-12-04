@@ -69,8 +69,8 @@ Stufe-1-Aktion **Add OCR text layer**, die die Textebene direkt ins PDF
 schreibt: Pfad und Links bleiben gleich, ersetzt wird erst nach allen
 Prüfungen und in einem Schritt. Bilder und Anmerkungen bleiben unverändert,
 das ersetzte Original landet im Papierkorb, und ein PDF, dessen Seiten alle
-schon Text haben, wird abgelehnt. Bedienung:
-[docs/review-view.md](docs/review-view.md).
+schon Text haben, wird abgelehnt. Zweck und Bedienung:
+[docs/plugin.md](docs/plugin.md).
 
 ## Neuer Laptop — Einmal-Setup
 
@@ -153,7 +153,7 @@ Komplette Flag-Referenz: [docs/scripts-detail.md](docs/scripts-detail.md).
 bin/             Stufe 1 — pdf-lib.sh + 4 CLIs + column_tools.py
 ocrmypdf_paddle/ Stufe 1 — OCRmyPDF-Engine-Plugin mit PaddleOCR (RapidOCR),
                  von setup.sh über install-paddle.sh installiert
-plugin/          Stufe 3 — Obsidian-Plugin (TypeScript)
+plugin/          Stufe 3 — Obsidian-Plugin „OCR Text Layer“ (TypeScript)
 contracts/       CLI-Vertrag zwischen Stufe 1 und dem Plugin (docs/cli-contract.md)
 bench/           Stufe-1-Benchmarks (Lesereihenfolge, Textlayer) und Messergebnisse
 docs/            Installation, Flag-Referenz, CLI-Vertrag, Plugin-Ansicht,

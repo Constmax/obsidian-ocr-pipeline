@@ -1,9 +1,9 @@
 {
-	"id": "ocr-preview",
-	"name": "OCR Preview",
+	"id": "ocr-text-layer",
+	"name": "OCR Text Layer",
 	"version": "0.1.0",
 	"minAppVersion": "1.11.0",
-	"description": "Three-column comparison between original PDF and generated Markdown file. Accept or reject previews.",
+	"description": "Adds an invisible, searchable OCR text layer to scanned PDFs in place. Needs the CLIs installed by setup.sh (macOS on Apple Silicon).",
 	"author": "Constantin Janz",
 	"authorUrl": "https://github.com/constmax/obsidian-ocr-pipeline",
 	"isDesktopOnly": true

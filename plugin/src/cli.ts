@@ -1,15 +1,12 @@
-// Child processes of the pipeline. Stage 2: calls the local pdf2md script with
-// `--out` and collects the last output lines; machine-readable progress is
-// available via the `--fortschritt` flag. `pdf2md case …` keeps and lists page
-// cases. Stage 1: calls `reprocess-raw
-// --in-place` in its own process group, so cancellation reaches OCRmyPDF and
-// every other descendant.
+// Child processes of the plugin: `reprocess-raw --in-place` runs in its own
+// process group, so cancellation reaches OCRmyPDF and every other descendant;
+// `reprocess-raw --check-engine` checks an engine.
 
 import { spawn, type ChildProcess } from "child_process";
 import { homedir } from "os";
 import { join } from "path";
 
-export interface ConversionResult {
+export interface CliResult {
 	/** Exit code of child process; `null` means not terminated via code (start error, signal, timeout). */
 	code: number | null;
 	/** Signal if process ended due to signal. */
@@ -20,29 +17,6 @@ export interface ConversionResult {
 	stdoutLast: string[];
 	/** Last non-empty stderr lines (at most 5). */
 	stderrLast: string[];
-}
-
-export type ProgressEvent =
-	| { type: "start"; file: string; pages: number; dpi: number }
-	| {
-			type: "page";
-			num: number;
-			total: number;
-			seconds: number;
-			origin: string;
-			derailed: boolean;
-			reason?: string;
-	  }
-	| { type: "finished"; target: string; seconds: number; derailed: number };
-
-export interface ConversionOptions {
-	/** Stops the run once it has written nothing for this long. */
-	idleTimeoutMs?: number;
-	gracePeriodMs?: number;
-	killDelayMs?: number;
-	pages?: string;
-	onChild?: (child: ChildProcess) => void;
-	onProgress?: (event: ProgressEvent) => void;
 }
 
 // One definition of the offered engines, shared with the settings.
@@ -60,15 +34,7 @@ export interface TextLayerOptions {
 }
 
 const LAST_LINES = 5;
-/**
- * Stage 2: time the current page gets to finish after the first SIGTERM. A
- * page takes 15–60 s, so most cancels end the page early with the second
- * SIGTERM; a textlayer page or a nearly finished one still makes it.
- */
-export const ABORT_GRACE_PERIOD_MS = 15_000;
-/** Stage 2: time pdf2md gets to write the partial file after the second SIGTERM. */
-export const ABORT_KILL_DELAY_MS = 5000;
-/** Stage 1: time the process group gets after SIGTERM before SIGKILL. */
+/** Time the process group gets after SIGTERM before SIGKILL. */
 export const GROUP_GRACE_PERIOD_MS = 5000;
 /** How often terminateProcessGroup checks whether the group is gone. */
 export const GROUP_POLL_MS = 100;
@@ -87,31 +53,6 @@ function safeClearTimeout(timer: number | ReturnType<typeof setTimeout> | null):
 	} else {
 		clearTimeout(timer as ReturnType<typeof setTimeout>);
 	}
-}
-
-/**
- * Stops a pdf2md child in three steps (Issue #105). The first SIGTERM lets the
- * current page finish. After `gracePeriodMs` a second SIGTERM stops that page,
- * and pdf2md writes the partial file from the pages before it (exit 6, or 7
- * without any). Only a child still alive `killDelayMs` later gets SIGKILL,
- * which loses the partial file.
- */
-export function abortChild(
-	child: ChildProcess,
-	gracePeriodMs: number = ABORT_GRACE_PERIOD_MS,
-	killDelayMs: number = ABORT_KILL_DELAY_MS,
-): void {
-	const alive = () => child.exitCode === null && child.signalCode === null;
-	if (!alive()) return;
-	if (!child.kill("SIGTERM")) return;
-	let timer = safeSetTimeout(() => {
-		// The exit listener below cannot clear a timer armed after the exit.
-		if (!child.kill("SIGTERM") || !alive()) return;
-		timer = safeSetTimeout(() => {
-			child.kill("SIGKILL");
-		}, killDelayMs);
-	}, gracePeriodMs);
-	child.once("exit", () => safeClearTimeout(timer));
 }
 
 export type SignalFunction = (pid: number, signal: NodeJS.Signals | 0) => void;
@@ -180,81 +121,6 @@ function collect(last: string[], line: string): void {
 	if (last.length > LAST_LINES) last.shift();
 }
 
-/**
- * Version of pdf2md's `--fortschritt` protocol this parser reads (Issue #55).
- * Keys, types and the version are fixed in contracts/cli-contract.json, which
- * pdf2md's tests read too; docs/cli-contract.md explains the rules.
- */
-export const PROGRESS_PROTOCOL = 1;
-
-/**
- * Parses one stderr line of `pdf2md --fortschritt`, or null when the line is
- * no progress event of a protocol this plugin reads. Unknown fields are
- * ignored; a missing or mistyped required field rejects the event. An event
- * without `protokoll` comes from a pdf2md older than the field and is read as
- * version 1, which is what those versions emitted.
- */
-export function parseProgressEvent(line: string): ProgressEvent | null {
-	let obj: unknown;
-	try {
-		obj = JSON.parse(line) as unknown;
-	} catch {
-		return null;
-	}
-	if (typeof obj !== "object" || obj === null || Array.isArray(obj)) return null;
-	const e = obj as Record<string, unknown>;
-	if (e.protokoll !== undefined && e.protokoll !== PROGRESS_PROTOCOL) return null;
-	switch (e.typ) {
-		case "start": {
-			const file = textVal(e.datei);
-			const pages = intVal(e.seiten);
-			const dpi = intVal(e.dpi);
-			if (file === null || pages === null || dpi === null) return null;
-			return { type: "start", file, pages, dpi };
-		}
-		case "seite": {
-			const num = intVal(e.nr);
-			const total = intVal(e.von);
-			const seconds = numVal(e.sekunden);
-			const origin = textVal(e.herkunft);
-			if (num === null || total === null || seconds === null || origin === null) return null;
-			if (typeof e.entgleist !== "boolean") return null;
-			if (e.grund !== undefined && typeof e.grund !== "string") return null;
-			const reason = textVal(e.grund);
-			return {
-				type: "page",
-				num,
-				total,
-				seconds,
-				origin,
-				derailed: e.entgleist,
-				...(reason !== null ? { reason } : {}),
-			};
-		}
-		case "fertig": {
-			const target = textVal(e.ziel);
-			const seconds = numVal(e.sekunden);
-			const derailed = intVal(e.entgleist);
-			if (target === null || seconds === null || derailed === null) return null;
-			return { type: "finished", target, seconds, derailed };
-		}
-		default:
-			return null;
-	}
-}
-
-function textVal(v: unknown): string | null {
-	return typeof v === "string" && v.length > 0 ? v : null;
-}
-
-function numVal(v: unknown): number | null {
-	return typeof v === "number" && Number.isFinite(v) ? v : null;
-}
-
-function intVal(v: unknown): number | null {
-	return typeof v === "number" && Number.isInteger(v) ? v : null;
-}
-
 function lineBuffer(last: string[], onLine?: (line: string) => boolean): { write: (chunk: string) => void; flush: () => void } {
 	let rest = "";
 	return {
@@ -282,18 +148,16 @@ interface RunOptions {
 	onChild?: (child: ChildProcess) => void;
 	/** Sees every stderr line; returning false keeps it out of `stderrLast`. */
 	onStderrLine?: (line: string) => boolean;
-	/** Sees every stdout line; returning false keeps it out of `stdoutLast`. */
-	onStdoutLine?: (line: string) => boolean;
 }
 
-/** Spawns one CLI call and collects its result; shared by both stages. */
+/** Spawns one CLI call and collects its result. */
 function runProcess(
 	command: string,
 	args: string[],
 	spawnOptions: object,
 	spawnFn: SpawnFunction,
 	options: RunOptions,
-): Promise<ConversionResult> {
+): Promise<CliResult> {
 	return new Promise((resolve) => {
 		let child: ChildProcess;
 		try {
@@ -311,12 +175,11 @@ function runProcess(
 		options.onChild?.(child);
 		const stdoutLast: string[] = [];
 		const stderrLast: string[] = [];
-		const stdoutBuf = lineBuffer(stdoutLast, options.onStdoutLine);
+		const stdoutBuf = lineBuffer(stdoutLast);
 		const stderrBuf = lineBuffer(stderrLast, options.onStderrLine);
 
-		// A fixed limit killed long documents that were still converting
-		// (Issue #105); only silence means the child hangs. Page lines, the
-		// model load and analysis output all count as a sign of life.
+		// Only silence means the child hangs (Issue #105): every chunk of
+		// output counts as a sign of life.
 		let isTimeout = false;
 		let finished = false;
 		let timer: number | ReturnType<typeof setTimeout> | null = null;
@@ -339,7 +202,7 @@ function runProcess(
 			armIdleTimer();
 			stderrBuf.write(String(chunk));
 		});
-		const done = (result: ConversionResult) => {
+		const done = (result: CliResult) => {
 			finished = true;
 			safeClearTimeout(timer);
 			resolve(result);
@@ -370,74 +233,11 @@ function runProcess(
 	});
 }
 
-export function convertPdf(
-	pdf: string,
-	out: string,
-	pdf2md: string,
-	cwd: string,
-	spawnFn: SpawnFunction = spawn,
-	options: ConversionOptions = {},
-): Promise<ConversionResult> {
-	const args = [pdf, "--out", out];
-	if (options.pages && options.pages.length > 0) {
-		args.push("--seiten", options.pages);
-	}
-	args.push("--fortschritt");
-	return runProcess(pdf2md, args, { cwd, stdio: ["ignore", "pipe", "pipe"] }, spawnFn, {
-		...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
-		onTimeout: (child) => abortChild(child, options.gracePeriodMs, options.killDelayMs),
-		...(options.onChild ? { onChild: options.onChild } : {}),
-		onStderrLine: (line) => {
-			const event = parseProgressEvent(line);
-			if (event && options.onProgress) {
-				options.onProgress(event);
-				return false;
-			}
-			return true;
-		},
-	});
-}
-
-/**
- * A `pdf2md case` call that has written nothing for this long is stopped. The
- * save of a page's first edit waits for its stash, so a hung call must not
- * hold it for long.
- */
-export const PAGE_CASE_TIMEOUT_MS = 15_000;
-
-/** The result of a `pdf2md case` call with every non-empty stdout line. */
-export interface PageCaseResult extends ConversionResult {
-	stdout: string[];
-}
-
-/**
- * Stage 2: `pdf2md <args>` for a page-case command (Issue #140; the argv is
- * built in page-cases.ts), with `cwd` as working directory. No model is
- * loaded, so a call takes about a second. Never rejects.
- */
-export function runPageCase(
-	args: readonly string[],
-	pdf2md: string,
-	cwd: string,
-	spawnFn: SpawnFunction = spawn,
-): Promise<PageCaseResult> {
-	const stdout: string[] = [];
-	return runProcess(pdf2md, [...args], { cwd, stdio: ["ignore", "pipe", "pipe"] }, spawnFn, {
-		idleTimeoutMs: PAGE_CASE_TIMEOUT_MS,
-		onTimeout: (child) => child.kill("SIGKILL"),
-		// `list` prints one line per case, more than `stdoutLast` keeps.
-		onStdoutLine: (line) => {
-			if (line.trim().length > 0) stdout.push(line.trim());
-			return true;
-		},
-	}).then((result) => ({ ...result, stdout }));
-}
-
 const TOOL_DIRS = (home: string) => [join(home, "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
 const SYSTEM_DIRS = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
 /**
- * PATH for Stage-1 CLIs. Obsidian started from the Dock inherits launchd's
+ * PATH for the Stage-1 CLIs. Obsidian started from the Dock inherits launchd's
  * minimal PATH, but reprocess-raw needs ~/bin (the ocrmypdf symlink from
  * setup.sh) and Homebrew's qpdf, gs, and Poppler. Missing tool folders go
  * first, missing system folders last; existing entries keep their order.
@@ -463,7 +263,7 @@ export function engineArgs(engine: OcrEngine): string[] {
 export const ENGINE_CHECK_TIMEOUT_MS = 60_000;
 
 /**
- * Stage 1: `reprocess-raw --check-engine` for `engine` (issue #73). Resolves
+ * `reprocess-raw --check-engine` for `engine` (issue #73). Resolves
  * to null when an OCR text layer would run on that engine here, otherwise to
  * the reason, read from the CLI's stderr. Never throws.
  */
@@ -472,6 +272,7 @@ export async function checkEngine(
 	cli: string,
 	cwd: string,
 	spawnFn: SpawnFunction = spawn,
+	timeoutMs: number = ENGINE_CHECK_TIMEOUT_MS,
 ): Promise<string | null> {
 	const spawnOptions = {
 		cwd,
@@ -479,7 +280,7 @@ export async function checkEngine(
 		env: { ...process.env, PATH: stage1Path(process.env.PATH ?? "") },
 	};
 	const result = await runProcess(cli, ["--check-engine", ...engineArgs(engine)], spawnOptions, spawnFn, {
-		idleTimeoutMs: ENGINE_CHECK_TIMEOUT_MS,
+		idleTimeoutMs: timeoutMs,
 		onTimeout: (child) => child.kill("SIGKILL"),
 	});
 	if (result.code === 0) return null;
@@ -496,50 +297,8 @@ export async function checkEngine(
 		: `reprocess-raw --check-engine failed (exit code ${result.code ?? result.signal ?? "unknown"})`;
 }
 
-/** `pdf2md` arguments of the installation check, before the preview folder. */
-export const PDF2MD_CHECK_ARGS = ["--check", "--out"] as const;
-
-/** The installation check of one CLI: its exit code and every output line. */
-export interface InstallationCheck {
-	code: number | null;
-	lines: string[];
-}
-
 /**
- * Stage 2: `pdf2md --check --out <out>` (issue #28). pdf2md prints one line
- * per check and exits 0 when all pass, 4 when one fails. It prints only at
- * the end, after importing mlx_vlm, so it gets the engine check's timeout.
- * Never throws.
- */
-export async function checkPdf2md(
-	cli: string,
-	out: string,
-	cwd: string,
-	spawnFn: SpawnFunction = spawn,
-): Promise<InstallationCheck> {
-	const lines: string[] = [];
-	const keep = (line: string) => {
-		if (line.trim().length > 0) lines.push(line);
-		return true;
-	};
-	const result = await runProcess(cli, [...PDF2MD_CHECK_ARGS, out], { cwd, stdio: ["ignore", "pipe", "pipe"] }, spawnFn, {
-		idleTimeoutMs: ENGINE_CHECK_TIMEOUT_MS,
-		onTimeout: (child) => child.kill("SIGKILL"),
-		onStdoutLine: keep,
-		onStderrLine: keep,
-	});
-	if (result.code === null) {
-		const error = result.stderrLast[result.stderrLast.length - 1] ?? "";
-		if (/ENOENT/.test(error)) lines.push(`pdf2md not found (${cli})`);
-		else if (result.timeout) lines.push("pdf2md --check did not answer");
-		else if (result.signal !== null) lines.push(`pdf2md --check stopped (${result.signal})`);
-		else if (!lines.includes(error)) lines.push(error);
-	}
-	return { code: result.code, lines };
-}
-
-/**
- * Stage 1: `reprocess-raw <source> --in-place [options]` with
+ * `reprocess-raw <source> --in-place [options]` with
  * `cwd` as working directory, in a new process group (`detached: true`) so
  * terminateProcessGroup reaches every descendant. No timeout in the first
  * release: OCR time grows with page count, and the user can cancel.
@@ -575,8 +334,8 @@ export function addTextLayer(
 	}).then((result) => ({ ...result, shortPages: [...shortPages].sort((a, b) => a - b) }));
 }
 
-/** A Stage-1 result with the pages the B5 gate reported as too short. */
-export interface TextLayerResult extends ConversionResult {
+/** A run's result with the pages the B5 gate reported as too short. */
+export interface TextLayerResult extends CliResult {
 	/** Ascending page numbers; empty unless the B5 gate failed. */
 	shortPages: number[];
 }
