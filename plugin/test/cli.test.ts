@@ -212,6 +212,31 @@ test("text layer: defaults pass only the source and --in-place", async () => {
 	assert.deepEqual(calls[0]!.args, ["raw/case-01.pdf", "--in-place"]);
 });
 
+test("text layer: a copy runs --output with --text-only and no --keep-original", async () => {
+	const calls: Array<{ command: string; args: string[]; options: unknown }> = [];
+	const child = new FakeChild();
+	const promise = addTextLayer(
+		"raw/case-01.pdf",
+		"/Users/test/bin/reprocess-raw",
+		"/vault",
+		spawnMock(calls, child),
+		{ engine: "apple", output: "OCR copies/case-01-ocr.pdf", allowPages: "2" },
+	);
+
+	child.emit("close", 0);
+	await promise;
+	assert.deepEqual(calls[0]!.args, [
+		"raw/case-01.pdf",
+		"--output",
+		"OCR copies/case-01-ocr.pdf",
+		"--text-only",
+		"--engine",
+		"apple",
+		"--allow-pages",
+		"2",
+	]);
+});
+
 test("text layer: PaddleOCR always runs in fast mode (issue #73)", async () => {
 	const calls: Array<{ command: string; args: string[]; options: unknown }> = [];
 	const child = new FakeChild();

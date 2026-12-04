@@ -35,6 +35,15 @@ plugin folder.
   the commit. At startup the plugin compares it with its own version and
   names `./setup.sh` when they differ (#225).
 - `ocrmypdf_paddle` carries the same version as the plugin.
+- Plugin setting **Save result**: replace the original (default), or write a
+  copy `<name>-ocr.pdf` next to it or into a copy folder (folder suggestions
+  while typing); an existing file is never overwritten. A ribbon button (and
+  the command **Switch between replacing the PDF and making a copy**) toggles
+  replace and copy. Copies run `reprocess-raw --output <copy> --text-only`
+  (#263).
+- `reprocess-raw --output … --text-only` applies the in-place safeguards
+  (text layer only, page-rewriting flags refused, a PDF whose pages all have
+  text refused); `--text-only` alone is a usage error (#263).
 
 ## 0.5.0 (preview)
 

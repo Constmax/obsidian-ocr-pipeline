@@ -5,6 +5,7 @@ import { type PdfSource, type TextLayerRequest } from "../src/ocr-run.ts";
 import type { TextLayerResult } from "../src/cli.ts";
 import { DESKTOP_ONLY_MESSAGE, type OcrEngine, type OcrSettings } from "../src/ocr-settings.ts";
 import {
+	freeCopyPath,
 	mergePageLists,
 	normalizePageList,
 	runAddTextLayer,
@@ -31,7 +32,7 @@ function result(overrides: Partial<TextLayerResult> = {}): TextLayerResult {
 class FakeHost implements TextLayerHost {
 	isDesktop = true;
 	notices: string[] = [];
-	ocr: OcrSettings = { ocrEngine: "tesseract" };
+	ocr: OcrSettings = { ocrEngine: "tesseract", replaceOriginal: true, copyLocation: "beside", copyFolder: "OCR copies" };
 	offers: ExemptionOffer[] = [];
 	slots: string[] = [];
 	/** null: the slot cannot be created. */
@@ -42,6 +43,10 @@ class FakeHost implements TextLayerHost {
 	/** Answer of the engine check: null = usable, otherwise the reason. */
 	engineProblem: string | null = null;
 	engineChecks: string[] = [];
+	/** Vault paths that already exist. */
+	existing = new Set<string>();
+	ensuredFolders: string[] = [];
+	folderWorks = true;
 
 	notify(message: string): void {
 		this.notices.push(message);
@@ -68,6 +73,13 @@ class FakeHost implements TextLayerHost {
 	}
 	async releaseOriginalSlot(path: string): Promise<void> {
 		this.released.push(path);
+	}
+	async pathExists(path: string): Promise<boolean> {
+		return this.existing.has(path);
+	}
+	async ensureFolder(folder: string): Promise<boolean> {
+		this.ensuredFolders.push(folder);
+		return this.folderWorks;
 	}
 }
 
@@ -126,9 +138,9 @@ test("no run without a slot for the original", async () => {
 test("settings are read when the action starts", async () => {
 	const host = new FakeHost();
 	const controller = new FakeController();
-	host.ocr = { ocrEngine: "auto" };
+	host.ocr = { ...host.ocr, ocrEngine: "auto" };
 	await runAddTextLayer(SOURCE, controller, host);
-	host.ocr = { ocrEngine: "apple" };
+	host.ocr = { ...host.ocr, ocrEngine: "apple" };
 	await runAddTextLayer({ path: "raw/other.pdf", basename: "other" }, controller, host);
 
 	assert.deepEqual(
@@ -142,7 +154,7 @@ test("settings are read when the action starts", async () => {
 
 test("PaddleOCR runs when the engine check finds it usable (issue #73)", async () => {
 	const host = new FakeHost();
-	host.ocr = { ocrEngine: "paddle" };
+	host.ocr = { ...host.ocr, ocrEngine: "paddle" };
 	const controller = new FakeController();
 	await runAddTextLayer(SOURCE, controller, host);
 
@@ -156,7 +168,7 @@ test("PaddleOCR runs when the engine check finds it usable (issue #73)", async (
 
 test("a stored PaddleOCR that is not usable falls back to Automatic, visibly", async () => {
 	const host = new FakeHost();
-	host.ocr = { ocrEngine: "paddle" };
+	host.ocr = { ...host.ocr, ocrEngine: "paddle" };
 	host.engineProblem = "PaddleOCR engine is not ready: model file missing: /m/x.onnx";
 	const controller = new FakeController();
 	await runAddTextLayer(SOURCE, controller, host);
@@ -176,7 +188,7 @@ test("other engines are not checked before a run", async () => {
 	const host = new FakeHost();
 	const controller = new FakeController();
 	for (const ocrEngine of ["auto", "apple", "tesseract"] as const) {
-		host.ocr = { ocrEngine };
+		host.ocr = { ...host.ocr, ocrEngine };
 		await runAddTextLayer(SOURCE, controller, host);
 	}
 	assert.deepEqual(host.engineChecks, []);
@@ -200,7 +212,7 @@ test("failure without short pages, cancellation, or a refused run offers and rep
 
 test("a running OCR run refuses before any engine check", async () => {
 	const host = new FakeHost();
-	host.ocr = { ocrEngine: "paddle" };
+	host.ocr = { ...host.ocr, ocrEngine: "paddle" };
 	const controller = new FakeController();
 	controller.idle = false;
 	await runAddTextLayer(SOURCE, controller, host);
@@ -217,6 +229,102 @@ test("mobile shows the desktop-only message and starts nothing", async () => {
 
 	assert.deepEqual(host.notices, [DESKTOP_ONLY_MESSAGE]);
 	assert.deepEqual(controller.requests, []);
+});
+
+// ── Add OCR text layer to a copy ──────────────────────────────────────────
+
+const COPY_DONE = (path: string) =>
+	`OCR Text Layer: Text layer added to a copy — ${path}. The original is unchanged.`;
+
+test("the plain action replaces the original whatever the copy location says", async () => {
+	const host = new FakeHost();
+	host.ocr = { ...host.ocr, copyLocation: "folder" };
+	const controller = new FakeController();
+	await runAddTextLayer(SOURCE, controller, host);
+
+	assert.deepEqual(controller.requests, [{ source: SOURCE, engine: "tesseract", keepOriginal: SLOT }]);
+	assert.deepEqual(host.ensuredFolders, []);
+});
+
+test("copy beside: the copy goes next to the original, which keeps its bytes", async () => {
+	const host = new FakeHost();
+	const controller = new FakeController();
+	await runAddTextLayer(SOURCE, controller, host, "copy");
+
+	assert.deepEqual(controller.requests, [
+		{ source: SOURCE, engine: "tesseract", output: "raw/a/case-01-ocr.pdf" },
+	]);
+	// Nothing is replaced, so no slot for the original and nothing in the trash.
+	assert.deepEqual(host.slots, []);
+	assert.deepEqual(host.trashed, []);
+	assert.deepEqual(host.ensuredFolders, []);
+	assert.deepEqual(host.notices, [COPY_DONE("raw/a/case-01-ocr.pdf")]);
+});
+
+test("copy beside: a PDF at the vault root gets its copy at the root", async () => {
+	const host = new FakeHost();
+	const controller = new FakeController();
+	await runAddTextLayer({ path: "scan.pdf", basename: "scan" }, controller, host, "copy");
+
+	assert.equal(controller.requests[0]!.output, "scan-ocr.pdf");
+});
+
+test("copy folder: the copy goes into the copy folder, which is created when missing", async () => {
+	const host = new FakeHost();
+	host.ocr = { ...host.ocr, copyLocation: "folder", copyFolder: "Scans/OCR" };
+	const controller = new FakeController();
+	await runAddTextLayer(SOURCE, controller, host, "copy");
+
+	assert.deepEqual(host.ensuredFolders, ["Scans/OCR"]);
+	assert.deepEqual(controller.requests, [
+		{ source: SOURCE, engine: "tesseract", output: "Scans/OCR/case-01-ocr.pdf" },
+	]);
+	assert.deepEqual(host.notices, [COPY_DONE("Scans/OCR/case-01-ocr.pdf")]);
+});
+
+test("an existing copy is never overwritten: the next free name is used", async () => {
+	const host = new FakeHost();
+	host.existing = new Set(["raw/a/case-01-ocr.pdf", "raw/a/case-01-ocr 2.pdf"]);
+	const controller = new FakeController();
+	await runAddTextLayer(SOURCE, controller, host, "copy");
+
+	assert.equal(controller.requests[0]!.output, "raw/a/case-01-ocr 3.pdf");
+});
+
+test("freeCopyPath gives up after 100 taken names", async () => {
+	assert.equal(await freeCopyPath("a", "x", async () => true), null);
+	assert.equal(await freeCopyPath("", "x", async (p) => p !== "x-ocr 100.pdf"), "x-ocr 100.pdf");
+});
+
+test("no copy run when the copy folder cannot be created", async () => {
+	const host = new FakeHost();
+	host.ocr = { ...host.ocr, copyLocation: "folder" };
+	host.folderWorks = false;
+	const controller = new FakeController();
+	await runAddTextLayer(SOURCE, controller, host, "copy");
+
+	assert.deepEqual(controller.requests, []);
+	assert.deepEqual(host.notices, [
+		'OCR Text Layer: No text layer added to "case-01" — the copy folder "OCR copies" is not a folder and could not be created. The PDF is unchanged.',
+	]);
+});
+
+test("a copy run with short pages reruns as a copy after confirmation", async () => {
+	const host = new FakeHost();
+	const controller = new FakeController();
+	controller.queue = [result({ code: 1, shortPages: [2] }), result()];
+	await runAddTextLayer(SOURCE, controller, host, "copy");
+	await host.offers[0]!.confirm("2");
+
+	assert.deepEqual(
+		controller.requests.map((r) => [r.output, r.allowPages]),
+		[
+			["raw/a/case-01-ocr.pdf", undefined],
+			["raw/a/case-01-ocr.pdf", "2"],
+		],
+	);
+	assert.deepEqual(host.notices, [COPY_DONE("raw/a/case-01-ocr.pdf")]);
+	assert.deepEqual(host.slots, []);
 });
 
 // ── Page exemptions ────────────────────────────────────────────────────────

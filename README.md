@@ -88,7 +88,14 @@ der Befehlspalette **OCR Text Layer: Add text layer to PDF**.
 - Hat eine Seite danach kaum Text (zum Beispiel eine Leerseite), bietet die
   Meldung an, genau diese Seiten auszunehmen.
 
-In den Einstellungen wählt man die OCR-Engine. *Automatic* nimmt Apple Vision
+Soll das Original unverändert bleiben, stellt man in den Einstellungen unter
+**Save result** eine Kopie ein: `<name>-ocr.pdf` neben dem Original oder in
+einem Kopieordner (beim Tippen schlägt das Feld vorhandene Ordner vor). Der
+Knopf in der linken Leiste schaltet zwischen Ersetzen und Kopie um; der
+Menüeintrag heißt dann **Add OCR text layer to a copy**. Eine vorhandene Datei
+wird nie überschrieben.
+
+In den Einstellungen wählt man außerdem die OCR-Engine. *Automatic* nimmt Apple Vision
 mit RapidOCR (Paddle fast), sobald das eingerichtet ist, sonst Apple Vision,
 sonst Tesseract. Alle Einzelheiten: [docs/plugin.md](docs/plugin.md).
 

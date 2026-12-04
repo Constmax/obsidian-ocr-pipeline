@@ -1,11 +1,28 @@
-// Plugin entry point: the "Add OCR text layer" command, its PDF file-menu
-// entry, the progress status-bar item, the settings tab and the CLI version
-// check at startup. The run itself is delegated to the OcrRunController.
+// Plugin entry point: the "Add OCR text layer" command and its PDF file-menu
+// entry, which write into the PDF or into a copy as the setting Save result
+// says; the ribbon button and command that toggle replace and copy; the
+// progress status-bar item, the settings tab and the CLI version check at
+// startup. The run itself is delegated to the OcrRunController.
 
-import { App, Menu, Platform, Plugin, SuggestModal, TAbstractFile, TFile } from "obsidian";
+import {
+	App,
+	Menu,
+	Notice,
+	Platform,
+	Plugin,
+	SuggestModal,
+	TAbstractFile,
+	TFile,
+	setIcon,
+} from "obsidian";
 
-import { Settings, SettingsTab, DEFAULT_SETTINGS } from "./settings.ts";
-import { parseOcrSettings } from "./ocr-settings.ts";
+import { SAVE_RESULT_LABELS, Settings, SettingsTab, DEFAULT_SETTINGS } from "./settings.ts";
+import {
+	parseOcrSettings,
+	saveResultOf,
+	textLayerTargetOf,
+	toggleReplaceOriginal,
+} from "./ocr-settings.ts";
 import { OcrRunController } from "./ocr-run.ts";
 import { cliVersionHere, createOcrRunHost, createTextLayerHost, noticeWithLinks } from "./obsidian-host.ts";
 import { versionProblem } from "./cli.ts";
@@ -15,6 +32,7 @@ export default class OcrTextLayerPlugin extends Plugin {
 	settings: Settings = { ...DEFAULT_SETTINGS };
 	ocr!: OcrRunController;
 	private textLayerHost!: TextLayerHost;
+	private toggleButton: HTMLElement | null = null;
 
 	async onload(): Promise<void> {
 		const progressStatus = this.addStatusBarItem();
@@ -30,6 +48,19 @@ export default class OcrTextLayerPlugin extends Plugin {
 			name: "Add text layer to PDF",
 			callback: () => this.selectPdfForTextLayer(),
 		});
+
+		this.addCommand({
+			id: "toggle-replace-or-copy",
+			name: "Switch between replacing the PDF and making a copy",
+			callback: () => void this.toggleReplaceOrCopy(),
+		});
+		this.toggleButton = this.addRibbonIcon(
+			"scan-text",
+			// Fixed: Obsidian names and remembers the ribbon item by this title.
+			"Switch between replacing the PDF and making a copy",
+			() => void this.toggleReplaceOrCopy(),
+		);
+		this.refreshToggleButton();
 
 		this.registerEvent(
 			this.app.workspace.on("file-menu", (menu, file) => {
@@ -65,35 +96,64 @@ export default class OcrTextLayerPlugin extends Plugin {
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+		this.refreshToggleButton();
 	}
 
-	/** Adds the text layer to this PDF itself. */
+	/** The ribbon button and the toggle command: replace ↔ the last copy choice. */
+	private async toggleReplaceOrCopy(): Promise<void> {
+		this.settings = toggleReplaceOriginal(this.settings);
+		await this.saveSettings();
+		new Notice(`OCR Text Layer: ${this.modeText()}.`);
+	}
+
+	/** "Replace the original", "Copy next to the original" or "Copy into <folder>". */
+	private modeText(): string {
+		const result = saveResultOf(this.settings);
+		return result === "folder" ? `Copy into "${this.settings.copyFolder}"` : SAVE_RESULT_LABELS[result];
+	}
+
+	/** The ribbon button shows the current mode and what a click switches to. */
+	private refreshToggleButton(): void {
+		const button = this.toggleButton;
+		if (button === null) return;
+		setIcon(button, this.settings.replaceOriginal ? "scan-text" : "copy-plus");
+		const next = this.settings.replaceOriginal ? "make a copy" : "replace the original";
+		button.setAttribute("aria-label", `OCR text layer: ${this.modeText()}. Click to ${next}.`);
+	}
+
+	/** Adds the text layer to this PDF itself, or to a new copy of it, as Save result says. */
 	addTextLayer(file: TFile): void {
 		void runAddTextLayer(
 			{ path: file.path, basename: file.basename },
 			this.ocr,
 			this.textLayerHost,
+			textLayerTargetOf(this.settings),
 		);
 	}
 
 	private selectPdfForTextLayer(): void {
+		const target = textLayerTargetOf(this.settings);
 		if (!this.ocr.ensureIdle()) return;
 		// `reprocess-raw` takes PDF input only (Issue #100).
 		const modal = new PdfSelectModal(
 			this.app,
 			this.app.vault.getFiles().filter((f) => f.extension === "pdf"),
 		);
-		modal.setPlaceholder("Search PDF for an OCR text layer…");
+		modal.setPlaceholder(
+			target === "copy" ? "Search PDF for an OCR copy…" : "Search PDF for an OCR text layer…",
+		);
 		modal.onSelection = (file) => this.addTextLayer(file);
 		modal.open();
 	}
 
 	private populateFileMenu(menu: Menu, file: TAbstractFile): void {
 		if (!(file instanceof TFile) || file.extension !== "pdf") return;
+		const copy = textLayerTargetOf(this.settings) === "copy";
 		menu.addItem((i) =>
 			i
-				.setTitle("Add OCR text layer")
-				.setIcon("scan-text")
+				// The title says what this run writes; Save result decides.
+				.setTitle(copy ? "Add OCR text layer to a copy" : "Add OCR text layer")
+				.setIcon(copy ? "copy-plus" : "scan-text")
 				.onClick(() => this.addTextLayer(file)),
 		);
 	}

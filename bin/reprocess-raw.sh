@@ -19,7 +19,9 @@
 #
 # With --output the source is never written. The result is published under
 # the new name without overwriting anything, and failure or cancellation
-# leaves no file behind (no partial PDF, no _FAILED_ artifact).
+# leaves no file behind (no partial PDF, no _FAILED_ artifact). --text-only
+# gives the copy --in-place's text-layer-only treatment (the plugin's copy
+# modes).
 # ============================================================
 
 set -euo pipefail
@@ -55,7 +57,7 @@ fi
 
 if [ $# -lt 1 ]; then
     cat <<EOF
-Usage: $(basename "$0") <raw-pdf-file> [--output FILE | --in-place [--keep-original FILE]] [pdf-combine-options] [--min-chars N] [--allow-pages LIST]
+Usage: $(basename "$0") <raw-pdf-file> [--output FILE [--text-only] | --in-place [--keep-original FILE]] [pdf-combine-options] [--min-chars N] [--allow-pages LIST]
        $(basename "$0") --check-engine [--engine E] [--paddle-mode M]
        $(basename "$0") --version
 
@@ -71,6 +73,9 @@ Options:
    --output FILE        Write the result to FILE instead; the source is never
                         modified. FILE must not exist yet and is never
                         overwritten; on failure nothing is written.
+   --text-only          With --output (or --in-place, which implies it):
+                        only add a text layer, as --in-place
+                        does, and refuse a PDF whose pages all have text.
    --in-place           Add a text layer to the source and keep its pages
                         as they are (no downscaling, MediaBox fix, rotation,
                         deskew, optimization or column split). On failure nothing is
@@ -108,6 +113,9 @@ ALLOW_PAGES=""
 DEST_ARG=""
 IN_PLACE=""
 KEEP_ORIGINAL=""
+# Set by --in-place, or by --text-only for an --output copy: names the flag in
+# the refusal of page-rewriting options.
+TEXT_ONLY_BY=""
 COMBINE_ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -128,6 +136,8 @@ while [ $# -gt 0 ]; do
             DEST_ARG="$2"; shift 2 ;;
         --in-place)
             IN_PLACE=1; shift ;;
+        --text-only)
+            TEXT_ONLY_BY="--text-only"; shift ;;
         --keep-original)
             require_option_value "$@"
             KEEP_ORIGINAL="$2"; shift 2 ;;
@@ -138,15 +148,19 @@ done
 if [ -n "$IN_PLACE" ] && [ -n "$DEST_ARG" ]; then
     usage_error "--in-place and --output exclude each other"
 fi
+if [ "$TEXT_ONLY_BY" = "--text-only" ] && [ -z "$DEST_ARG$IN_PLACE" ]; then
+    usage_error "--text-only needs --output or --in-place"
+fi
 if [ -n "$KEEP_ORIGINAL" ] && [ -z "$IN_PLACE" ]; then
     usage_error "--keep-original needs --in-place"
 fi
-if [ -n "$IN_PLACE" ]; then
+[ -z "$IN_PLACE" ] || TEXT_ONLY_BY="--in-place"
+if [ -n "$TEXT_ONLY_BY" ]; then
     # Each of these makes Ghostscript or OCRmyPDF rewrite the pages (#180).
     for arg in ${COMBINE_ARGS[@]+"${COMBINE_ARGS[@]}"}; do
         case "$arg" in
             --split-columns|--split-columns-all|--keep-split|--force-ocr|--dpi)
-                usage_error "--in-place adds only a text layer: $arg is not allowed" ;;
+                usage_error "$TEXT_ONLY_BY adds only a text layer: $arg is not allowed" ;;
         esac
     done
     COMBINE_ARGS+=(--text-only)
@@ -214,7 +228,7 @@ if [ -z "$PYTHON_BIN" ] && [ -n "$DEST$IN_PLACE" ]; then
 fi
 
 # OCRmyPDF skips a page that has any text, so there would be nothing to add.
-if [ -n "$IN_PLACE" ] \
+if [ -n "$TEXT_ONLY_BY" ] \
     && "$PYTHON_BIN" "$SCRIPT_DIR/column_tools.py" verify-pages "$SRC_ABS" --min-chars 1 >/dev/null 2>&1; then
     echo "❌ Every page already has a text layer, nothing to add: $SRC_ABS"; exit 1
 fi

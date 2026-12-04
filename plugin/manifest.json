@@ -3,7 +3,7 @@
 	"name": "OCR Text Layer",
 	"version": "0.5.0",
 	"minAppVersion": "1.11.0",
-	"description": "Adds an invisible, searchable OCR text layer to scanned PDFs in place. Needs the CLIs installed by setup.sh (macOS on Apple Silicon).",
+	"description": "Adds an invisible, searchable OCR text layer to scanned PDFs, in place or in a copy. Needs the CLIs installed by setup.sh (macOS on Apple Silicon).",
 	"author": "Constantin Janz",
 	"authorUrl": "https://github.com/constmax/obsidian-ocr-pipeline",
 	"isDesktopOnly": true

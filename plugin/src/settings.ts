@@ -1,7 +1,15 @@
-// Settings tab: the OCR engine of "Add OCR text layer" and the installation
-// check of reprocess-raw. Desktop only; mobile shows why.
+// Settings tab: the OCR engine of "Add OCR text layer", where its copy goes,
+// and the installation check of reprocess-raw. Desktop only; mobile shows why.
 
-import { App, DropdownComponent, Platform, PluginSettingTab, Setting, SettingGroup } from "obsidian";
+import {
+	AbstractInputSuggest,
+	App,
+	DropdownComponent,
+	Platform,
+	PluginSettingTab,
+	Setting,
+	SettingGroup,
+} from "obsidian";
 import { INSTALL_DOCS_URL, findCli } from "./ocr-run.ts";
 import { checkEngineHere } from "./obsidian-host.ts";
 import type OcrTextLayerPlugin from "./main.ts";
@@ -9,8 +17,15 @@ import {
 	DEFAULT_OCR_SETTINGS,
 	DESKTOP_ONLY_MESSAGE,
 	OCR_ENGINES,
+	SAVE_RESULTS,
 	isOcrEngine,
+	isSaveResult,
+	normalizeCopyFolder,
+	suggestCopyFolders,
 	type OcrEngine,
+	type SaveResult,
+	saveResultOf,
+	withSaveResult,
 	type OcrSettings,
 } from "./ocr-settings.ts";
 
@@ -25,6 +40,39 @@ const ENGINE_LABELS: Record<OcrEngine, string> = {
 	tesseract: "Tesseract",
 	paddle: "Apple Vision + RapidOCR (Paddle fast)",
 };
+
+/** One label per Save result choice; the Record type rejects extra choices. */
+export const SAVE_RESULT_LABELS: Record<SaveResult, string> = {
+	replace: "Replace the original",
+	beside: "Copy next to the original",
+	folder: "Copy into the copy folder",
+};
+
+/** Suggests the vault's folders under the copy folder field as the user types. */
+class FolderSuggest extends AbstractInputSuggest<string> {
+	constructor(
+		app: App,
+		private folderInputEl: HTMLInputElement,
+	) {
+		super(app, folderInputEl);
+	}
+
+	protected getSuggestions(query: string): string[] {
+		const folders = this.app.vault.getAllFolders(false).map((folder) => folder.path);
+		return suggestCopyFolders(folders, query);
+	}
+
+	renderSuggestion(folder: string, el: HTMLElement): void {
+		el.setText(folder);
+	}
+
+	selectSuggestion(folder: string): void {
+		this.setValue(folder);
+		// The text field saves on "input", as if the user had typed the path.
+		this.folderInputEl.dispatchEvent(new Event("input"));
+		this.close();
+	}
+}
 
 export class SettingsTab extends PluginSettingTab {
 	constructor(
@@ -78,6 +126,54 @@ export class SettingsTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 					});
 					void this.offerPaddle(d, engineSetting);
+				});
+		});
+
+		group.addSetting((setting) => {
+			setting
+				.setName("Save result")
+				.setDesc(
+					"Replace the original keeps the PDF's path and links; the old file goes to " +
+						"the trash. The copy choices leave the original unchanged and save " +
+						"<name>-ocr.pdf; an existing file is never overwritten. The ribbon button " +
+						"and the toggle command switch between replacing and the last copy choice.",
+				)
+				.addDropdown((d) => {
+					for (const result of SAVE_RESULTS) d.addOption(result, SAVE_RESULT_LABELS[result]);
+					d.setValue(saveResultOf(this.plugin.settings)).onChange(async (value) => {
+						if (!isSaveResult(value)) return;
+						this.plugin.settings = withSaveResult(this.plugin.settings, value);
+						await this.plugin.saveSettings();
+						// Shows or hides the copy folder setting.
+						this.display();
+					});
+				});
+		});
+
+		if (saveResultOf(this.plugin.settings) !== "folder") return;
+		group.addSetting((setting) => {
+			setting
+				.setName("Copy folder")
+				.setDesc(
+					"Vault folder for the copies. Type to pick an existing folder; a new one is " +
+						"created on the first run.",
+				)
+				.addText((t) => {
+					new FolderSuggest(this.app, t.inputEl);
+					t.setPlaceholder(DEFAULT_SETTINGS.copyFolder)
+						.setValue(this.plugin.settings.copyFolder)
+						.onChange(async (value) => {
+							// An empty or invalid path keeps the last valid folder; the field says so.
+							const folder = normalizeCopyFolder(value);
+							t.inputEl.toggleClass("ocr-invalid-input", folder === null);
+							t.inputEl.title =
+								folder === null
+									? `Not saved: use a vault path without "..", backslashes or hidden folders. Still using "${this.plugin.settings.copyFolder}".`
+									: "";
+							if (folder === null) return;
+							this.plugin.settings.copyFolder = folder;
+							await this.plugin.saveSettings();
+						});
 				});
 		});
 	}
