@@ -2927,3 +2927,13 @@ ungesehene Belege für den Nutzen fehlen. Folgeissue #246.
 - **Rücksprünge bleiben:** Auf p004 liest die rechte Spalte 7 Zeilenpaare
   vertauscht, weil das Rechteck einer schrägen Zeile höher ist als die Toleranz
   einer Reihe.
+
+## Nachtrag 2026-12-04 (33): Stufe 2 archiviert
+
+Keine Messung. Stufe 2 (`pdf2md/`) und ihre Benchmarks (`bench_ocr.py`,
+`structure_bench.py`, `footnote_columns.py`, die `regress_*`-Skripte,
+`layoutmodell_test.py`, `apple_vision.py`) sind seit dem Git-Tag
+`pdf2md-archiv` nicht mehr auf `main`. Die Nachträge oben, die sie nennen,
+beziehen sich auf den Stand dieses Tags. `vergleiche()` aus `bench_ocr.py`
+lebt unverändert in `bench/text_metrics.py` weiter, weil `stage1_bench.py`
+damit zählt; die Zahlen der Stufe-1-Nachträge bleiben damit vergleichbar.

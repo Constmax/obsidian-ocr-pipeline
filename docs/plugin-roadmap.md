@@ -1,5 +1,10 @@
 # Plugin Architecture: Thin Client over the Installed CLIs
 
+_Status 2026-12-04: Stage 2 (`pdf2md`) and the Markdown review are archived at
+the git tag `pdf2md-archiv`. The thin-client decision stands for Stage 1; the
+parts below that name `pdf2md`, previews or the review view describe the
+archived state._
+
 This document records the architecture decision for the Obsidian plugin
 (`plugin/`), what it does today, and what is still missing. It does **not**
 track bugs or the work order: open work lives in the

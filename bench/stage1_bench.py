@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Stage-1 text-layer benchmark: retain or discard PaddleOCR (issue #71).
 
-docs/paddle-textlayer.md, step 5. `bench_ocr.py` measures the Stage-2
-Markdown path; this adapter measures what Stage 1 writes: the text layer of
+docs/paddle-textlayer.md, step 5. This adapter measures what Stage 1 writes:
+the text layer of
 the PDF that `reprocess-raw --output` publishes, read back with
 `pdftotext -raw`, page by page. Run from the repository root with the Python
 of the pinned OCRmyPDF environment (pypdfium2, img2pdf, Pillow):
@@ -18,8 +18,10 @@ with `pdftotext -raw` of the original page. Scanned pages have no such truth;
 their reading order is measured by `reading_order.py` on the hand-checked
 sets instead. Cohorts (bench/stage1_cohorts.json names every source page):
 
-  words   the 40 vector pages of bench_ocr.py (bench/bench-lauf/herkunft.json),
-          each marked one- or two-column from its text geometry
+  words   the 40 vector pages of the former Stage-2 benchmark bench_ocr.py
+          (its bench/bench-lauf/herkunft.json; `select` needs that file, which
+          only the archived bench_ocr.py writes, tag `pdf2md-archiv`), each
+          marked one- or two-column from its text geometry
   short   short vector pages (1-300 characters: title, divider and closing
           slides) and graphical ones (many drawn paths, under 1500 characters)
   skew    ten of the `words` pages turned by +1.5, -2.5, +4, 90 and 180 degrees
@@ -31,7 +33,7 @@ Peak memory is the largest resident set of any process of the run
 (`/usr/bin/time -l`).
 
 `score` prints, per cohort and workflow, word accuracy, word order and
-citation fidelity as `bench_ocr.vergleiche()` computes them, pages failing
+citation fidelity as `text_metrics.vergleiche()` computes them, pages failing
 B5 (truth has 50 or more characters, the output fewer), seconds per page and
 peak memory, then the paired comparison of each PaddleOCR workflow with the
 best existing engine per metric. The decision margin is derived from the
@@ -301,7 +303,7 @@ def _margin(values):
 
 def score_pages(args):
     """{run: {cohort: {"pages": [row | None], "meta": {...}}}} for every finished run."""
-    from bench_ocr import vergleiche
+    from text_metrics import vergleiche
 
     cohorts = json.loads(COHORTS.read_text(encoding="utf-8"))
     results = {}
