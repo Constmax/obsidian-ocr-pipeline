@@ -13,13 +13,15 @@ if something fails afterwards.
   `VAULT_ROOT`, setup takes the repo's parent as the vault (older layout) and
   warns when that folder has no `.obsidian/`.
 - **Requirements:** macOS 13 or later on Apple Silicon; setup stops on an
-  Intel Mac, on older macOS and on Linux. Obsidian desktop 1.11 or later.
+  Intel Mac (checked with `sysctl hw.optional.arm64`, so a Rosetta shell on
+  Apple Silicon only warns), on older macOS and on Linux. Obsidian desktop 1.11 or later.
 - **Side effects:** setup installs Homebrew with the official installer from
   the Homebrew/install HEAD branch, after asking (`SETUP_YES=1` skips the
   question); Python 3.12 through `uv` from Homebrew; the venv under
   `$VENV_ROOT`; links in `~/bin`; the plugin in the vault. It appends lines
   marked `# obsidian-ocr-pipeline` to `~/.zprofile` (`brew shellenv`) and, for
-  zsh, to `~/.zshrc` (`PATH`, and `VENV_ROOT` when not the default). For bash
+  zsh, to `~/.zshrc` (`PATH`); a `VENV_ROOT` other than the default goes to
+`~/.zshrc` whatever the shell. For bash
   and fish it prints the PATH line instead of writing it. The plugin finds the
   CLIs in `~/bin` without PATH.
 - **Custom `VENV_ROOT`:** works in terminals (setup writes it to `~/.zshrc`),
@@ -29,8 +31,8 @@ if something fails afterwards.
   plugin, keep the default `~/.venvs`.
 - **Uninstall:** `VAULT_ROOT=<vault> ./uninstall.sh` lists and, after a `y`,
   removes the `~/bin` links into this checkout, `$VENV_ROOT/ocrmypdf` and
-  `mlxocr`, the PaddleOCR model cache (`~/.cache/ocrmypdf-paddle` or
-  `$OCRMYPDF_PADDLE_MODEL_DIR`), the old Stage-2 model cache, the marked lines
+  `mlxocr`, the PaddleOCR model cache `~/.cache/ocrmypdf-paddle` (a custom
+  `$OCRMYPDF_PADDLE_MODEL_DIR` is only listed: it may be a shared folder), the old Stage-2 model cache, the marked lines
   in `~/.zshrc`, and the plugin folder (also the old ids `ocr-preview`,
   `ocr-vorschau`) with its `community-plugins.json` entry. Homebrew, its
   packages (it prints the `brew uninstall` command), the `brew shellenv` line

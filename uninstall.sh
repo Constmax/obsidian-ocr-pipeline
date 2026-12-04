@@ -48,22 +48,27 @@ if [ -L "$HOME/bin/ocrmypdf" ]; then
 fi
 
 DIRS=()
-for dir in "$VENV_ROOT/ocrmypdf" "$VENV_ROOT/mlxocr" \
-           "${OCRMYPDF_PADDLE_MODEL_DIR:-$HOME/.cache/ocrmypdf-paddle}" \
+# A custom OCRMYPDF_PADDLE_MODEL_DIR may be a shared folder: it is only listed.
+for dir in "$VENV_ROOT/ocrmypdf" "$VENV_ROOT/mlxocr" "$HOME/.cache/ocrmypdf-paddle" \
            "$HOME/.cache/huggingface/hub/models--mlx-community--PaddleOCR-VL-1.5-4bit"; do
-    [ -e "$dir" ] && DIRS+=("$dir")
+    if [ -e "$dir" ]; then DIRS+=("$dir"); fi
 done
 if [ -d "$VAULT_ROOT/.obsidian/plugins" ]; then
     for id in "${PLUGIN_IDS[@]}"; do
-        [ -d "$VAULT_ROOT/.obsidian/plugins/$id" ] && DIRS+=("$VAULT_ROOT/.obsidian/plugins/$id")
+        if [ -d "$VAULT_ROOT/.obsidian/plugins/$id" ]; then
+            DIRS+=("$VAULT_ROOT/.obsidian/plugins/$id")
+        fi
     done
 fi
 
 SHELL_FILES=()
-grep -qxF "$MARKER" "$HOME/.zshrc" 2>/dev/null && SHELL_FILES+=("$HOME/.zshrc")
+if grep -qxF "$MARKER" "$HOME/.zshrc" 2>/dev/null; then SHELL_FILES+=("$HOME/.zshrc"); fi
 
+# Only when one of the ids is enabled there.
 COMMUNITY="$VAULT_ROOT/.obsidian/community-plugins.json"
-[ -f "$COMMUNITY" ] || COMMUNITY=""
+if [ ! -f "$COMMUNITY" ] || ! grep -qE "\"($(IFS='|'; echo "${PLUGIN_IDS[*]}"))\"" "$COMMUNITY"; then
+    COMMUNITY=""
+fi
 
 # ── Show ─────────────────────────────────────────────────────────────────
 echo "== uninstall.sh would remove:"
@@ -73,15 +78,18 @@ done
 for file in ${SHELL_FILES[@]+"${SHELL_FILES[@]}"}; do
     echo "   the lines marked '$MARKER' in $file"
 done
-[ -n "$COMMUNITY" ] && echo "   the plugin ids ${PLUGIN_IDS[*]} in $COMMUNITY"
+if [ -n "$COMMUNITY" ]; then echo "   the plugin ids ${PLUGIN_IDS[*]} in $COMMUNITY"; fi
 echo
 echo "== Stays (remove by hand if nothing else needs it):"
 brew_packages="$(sed -n 's/^brew "\([^"]*\)".*/\1/p' "$REPO/Brewfile" | tr '\n' ' ')"
 echo "   Homebrew packages: brew uninstall ${brew_packages% }"
 echo "   Homebrew itself and its 'brew shellenv' line in ~/.zprofile"
 echo "   this checkout: $REPO"
+if [ -n "${OCRMYPDF_PADDLE_MODEL_DIR:-}" ]; then
+    echo "   the PaddleOCR models in OCRMYPDF_PADDLE_MODEL_DIR: $OCRMYPDF_PADDLE_MODEL_DIR"
+fi
 
-[ "$DRY_RUN" = 1 ] && exit 0
+if [ "$DRY_RUN" = 1 ]; then exit 0; fi
 if [ "$YES" != 1 ]; then
     printf '\nRemove the items listed above? [y/N] '
     read -r answer || answer=""

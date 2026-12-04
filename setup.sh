@@ -27,10 +27,16 @@ warn() { printf '\033[33m   ⚠ %s\033[0m\n' "$*"; }
 # ─────────────────────────────────────────────────────── ① Preflight
 say "Preflight"
 [ "$(uname -s)" = "Darwin" ] || { echo "!! Only macOS on Apple Silicon is supported (Linux and Windows are not)"; exit 1; }
-case "$(uname -m)" in
-    arm64) ok "Apple Silicon ($(uname -m))" ;;
-    *) echo "!! Only Apple Silicon is supported: Apple Vision and the Paddle fast mode need it (this Mac: $(uname -m))"; exit 1 ;;
-esac
+# hw.optional.arm64 is 1 on Apple Silicon even when this shell runs under
+# Rosetta, where uname -m says x86_64.
+if [ "$(sysctl -in hw.optional.arm64 2>/dev/null)" != 1 ]; then
+    echo "!! Only Apple Silicon is supported: Apple Vision and the Paddle fast mode need it (this Mac: $(uname -m))"; exit 1
+fi
+if [ "$(uname -m)" = arm64 ]; then
+    ok "Apple Silicon"
+else
+    warn "Apple Silicon, but this shell runs under Rosetta ($(uname -m)): rerun from a native Terminal"
+fi
 MACOS="$(sw_vers -productVersion 2>/dev/null || echo 0)"
 if [ "${MACOS%%.*}" -lt 13 ] 2>/dev/null; then
     echo "!! macOS 13 or later is required (this Mac: $MACOS)"; exit 1
