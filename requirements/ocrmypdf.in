@@ -1,0 +1,7 @@
+# Stage-1 venv ($VENV_ROOT/ocrmypdf): what setup.sh installs before PaddleOCR.
+# The lock (ocrmypdf.lock) is generated from this file, see docs/installation.md.
+# ocrmypdf 17.8.0: bin/ uses the 17.8 CLI (--engine auto|apple|tesseract).
+# ocrmypdf-appleocr 0.3.4: from 0.4.0 it registers itself via entry point and
+# collides with the --plugin check in install.sh.
+ocrmypdf==17.8.0
+ocrmypdf-appleocr==0.3.4

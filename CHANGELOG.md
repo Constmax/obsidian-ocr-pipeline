@@ -9,6 +9,9 @@ plugin folder.
 
 ### Changed
 
+- `setup.sh` stops on Intel Macs, macOS before 13 and Linux, asks before it
+  installs Homebrew, warns when `VAULT_ROOT` points to no vault, and writes the
+  PATH line only for zsh (prints it for bash and fish) (#228).
 - **PaddleOCR defaults to fast mode** (`--paddle-mode fast`: Apple Vision
   reads, PP-OCRv5 re-reads citation lines) in the CLIs and in
   `ocrmypdf_paddle`; `--paddle-mode accurate` stays available (#224). The
@@ -18,6 +21,11 @@ plugin folder.
 
 ### Added
 
+- The Stage-1 venv is installed from `requirements/ocrmypdf.lock` (hashes,
+  no upgrades), so a rerun of `setup.sh` installs exactly what the checkout
+  pins; a test keeps every other OCRmyPDF pin equal to the lock (#227).
+- `uninstall.sh` removes what `setup.sh` installed and lists the Homebrew
+  packages it leaves (#228).
 - `reprocess-raw --version` prints the version, the CLI contract version and
   the commit. At startup the plugin compares it with its own version and
   names `./setup.sh` when they differ (#225).

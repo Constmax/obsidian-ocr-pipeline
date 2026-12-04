@@ -21,7 +21,7 @@ LOCK_CMD := $(if $(shell command -v lockf),lockf -k $(CHECK_LOCK),$(if $(shell c
 XDIST = $(if $(shell $(PYTHON) -c 'import xdist' 2>/dev/null && echo y),-n auto)
 
 # Tracked scripts only: an untracked Finder copy ("pdf-lib 2.sh") is not ours to lint.
-SHELL_SCRIPTS := setup.sh install.sh install-paddle.sh .claude/hooks/session-start.sh $(shell git ls-files 'bin/*.sh') plugin/install-plugin.sh
+SHELL_SCRIPTS := setup.sh install.sh uninstall.sh install-paddle.sh .claude/hooks/session-start.sh $(shell git ls-files 'bin/*.sh') plugin/install-plugin.sh
 PY_TESTS := bin/test
 BENCH_TESTS := bench/test_entrypoints.py bench/test_reading_order.py
 NODE_MODULES := plugin/node_modules/.package-lock.json
