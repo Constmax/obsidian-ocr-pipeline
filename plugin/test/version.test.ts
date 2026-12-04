@@ -1,4 +1,5 @@
-// One version everywhere (#225): manifest.json is what Obsidian reads,
+// One version everywhere (#225): manifest.json is what Obsidian reads and
+// what `reprocess-raw --version` prints,
 // package.json is what npm reads, versions.json maps each release to the
 // lowest Obsidian version it supports. release.yml checks the tag against
 // manifest.json, so a release cannot ship a plugin that reports another
@@ -24,6 +25,11 @@ test("manifest.json carries a plain semantic version (no v prefix)", () => {
 test("package.json and package-lock.json match manifest.json", () => {
 	assert.equal(pkg.version, manifest.version);
 	assert.equal(lock.version, manifest.version);
+});
+
+test("ocrmypdf_paddle carries the same version", () => {
+	const init = readFileSync(new URL("../../ocrmypdf_paddle/src/ocrmypdf_paddle/__init__.py", import.meta.url), "utf8");
+	assert.match(init, new RegExp(`^__version__ = "${String(manifest.version).replace(/\./g, "\\.")}"$`, "m"));
 });
 
 test("versions.json lists the current version with the manifest's minAppVersion", () => {

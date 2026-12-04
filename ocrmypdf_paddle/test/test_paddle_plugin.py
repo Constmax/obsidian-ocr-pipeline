@@ -358,7 +358,7 @@ def fast_ready(monkeypatch, plugin, ready):
 
 
 @pytest.mark.parametrize("mode, used", [("accurate", "accurate"), ("fast", "fast"),
-                                        (None, "accurate")])
+                                        (None, "fast")])
 def test_the_mode_selects_the_recognizer(tmp_path, plugin, ready, fast_ready, mode, used):
     from PIL import Image
 

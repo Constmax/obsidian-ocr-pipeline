@@ -5,6 +5,24 @@ CLIs it runs. Versions are git tags without a `v` prefix; the GitHub release
 of each tag carries `main.js`, `manifest.json`, `styles.css` and a zip of the
 plugin folder.
 
+## Unreleased
+
+### Changed
+
+- **PaddleOCR defaults to fast mode** (`--paddle-mode fast`: Apple Vision
+  reads, PP-OCRv5 re-reads citation lines) in the CLIs and in
+  `ocrmypdf_paddle`; `--paddle-mode accurate` stays available (#224). The
+  plugin already ran fast mode.
+- `reprocess-raw` always runs the `pdf-combine.sh` next to it, never
+  `~/bin/pdf-combine` from another checkout (#225).
+
+### Added
+
+- `reprocess-raw --version` prints the version, the CLI contract version and
+  the commit. At startup the plugin compares it with its own version and
+  names `./setup.sh` when they differ (#225).
+- `ocrmypdf_paddle` carries the same version as the plugin.
+
 ## 0.5.0 (preview)
 
 First release. A preview for testing; 0.9.0 is the release candidate for the

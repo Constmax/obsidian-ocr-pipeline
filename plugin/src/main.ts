@@ -1,13 +1,14 @@
 // Plugin entry point: the "Add OCR text layer" command, its PDF file-menu
-// entry, the progress status-bar item and the settings tab. The run itself is
-// delegated to the OcrRunController.
+// entry, the progress status-bar item, the settings tab and the CLI version
+// check at startup. The run itself is delegated to the OcrRunController.
 
-import { App, Menu, Plugin, SuggestModal, TAbstractFile, TFile } from "obsidian";
+import { App, Menu, Platform, Plugin, SuggestModal, TAbstractFile, TFile } from "obsidian";
 
 import { Settings, SettingsTab, DEFAULT_SETTINGS } from "./settings.ts";
 import { parseOcrSettings } from "./ocr-settings.ts";
 import { OcrRunController } from "./ocr-run.ts";
-import { createOcrRunHost, createTextLayerHost } from "./obsidian-host.ts";
+import { cliVersionHere, createOcrRunHost, createTextLayerHost, noticeWithLinks } from "./obsidian-host.ts";
+import { versionProblem } from "./cli.ts";
 import { runAddTextLayer, type TextLayerHost } from "./text-layer.ts";
 
 export default class OcrTextLayerPlugin extends Plugin {
@@ -37,6 +38,18 @@ export default class OcrTextLayerPlugin extends Plugin {
 		);
 
 		this.addSettingTab(new SettingsTab(this.app, this));
+
+		// Once per session: the CLIs are updated by setup.sh, the plugin may be
+		// updated on its own (#225).
+		this.app.workspace.onLayoutReady(() => {
+			void this.checkCliVersion();
+		});
+	}
+
+	private async checkCliVersion(): Promise<void> {
+		if (!Platform.isDesktopApp) return;
+		const problem = versionProblem(this.manifest.version, await cliVersionHere(this.app));
+		if (problem !== null) noticeWithLinks(problem);
 	}
 
 	onunload(): void {

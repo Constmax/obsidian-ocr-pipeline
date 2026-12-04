@@ -109,3 +109,22 @@ def test_check_engine_reports_an_unusable_engine_on_contract_lines(tmp_path):
 
     assert result.returncode == CONTRACT["exitCodes"][spec["notUsable"]["exitCode"]]
     assert result.stderr.splitlines() == spec["notUsable"]["stderr"]
+
+
+def test_version_prints_the_plugin_version_contract_and_commit():
+    # Issue #225: one version for plugin and CLIs; the plugin compares it.
+    import re
+    spec = STAGE1["version"]
+    manifest = json.loads((BIN.parent / "plugin" / "manifest.json").read_text(encoding="utf-8"))
+
+    result = subprocess.run(
+        [BASH, str(BIN / "reprocess-raw.sh"), *spec["args"]],
+        capture_output=True, text=True, timeout=30, check=False)
+
+    assert result.returncode == CONTRACT["exitCodes"]["success"], result.stdout + result.stderr
+    [line] = result.stdout.splitlines()
+    match = re.match(spec["pattern"], line)
+    assert match, line
+    assert match.group(1) == manifest["version"]
+    assert int(match.group(2)) == CONTRACT["contractVersion"]
+    assert re.fullmatch(r"[0-9a-f]{7,}|unknown", match.group(3)), line
