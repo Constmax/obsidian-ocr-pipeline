@@ -43,7 +43,12 @@ export default class OcrTextLayerPlugin extends Plugin {
 			name: "Switch between replacing the PDF and making a copy",
 			callback: () => void this.toggleReplaceOrCopy(),
 		});
-		this.toggleButton = this.addRibbonIcon("scan-text", "", () => void this.toggleReplaceOrCopy());
+		this.toggleButton = this.addRibbonIcon(
+			"scan-text",
+			// Fixed: Obsidian names and remembers the ribbon item by this title.
+			"Switch between replacing the PDF and making a copy",
+			() => void this.toggleReplaceOrCopy(),
+		);
 		this.refreshToggleButton();
 
 		this.registerEvent(

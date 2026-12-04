@@ -24,6 +24,12 @@ small circle, 1.0.0 follows its feedback (tracking issue #234).
   typing); an existing file is never overwritten. A ribbon button (and the
   command **Switch between replacing the PDF and making a copy**) toggles
   replace and copy. Copies run `reprocess-raw --output <copy> --text-only`.
+
+### CLI
+
+- `reprocess-raw --text-only` now needs `--output` or `--in-place`; with
+  `--output` it applies the in-place safeguards (text layer only, page-
+  rewriting flags refused, a PDF whose pages all have text refused).
 - Settings: the OCR engine, and an installation check that names a missing
   CLI and how to install it.
 

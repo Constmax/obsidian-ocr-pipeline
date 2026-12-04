@@ -24,7 +24,8 @@ view.
 - **Toggle:** a ribbon button and the command "OCR Text Layer: Switch between
   replacing the PDF and making a copy" (`toggle-replace-or-copy`) switch Save
   result between Replace the original and the last copy choice; a notice says
-  which is now active. The button's icon and tooltip show the current mode.
+  which is now active. The button's icon and tooltip show the current mode;
+  Obsidian lists it under that command's name.
 
 Only PDFs are offered: `reprocess-raw` takes PDF input only (#100). One run at
 a time; a second request shows a notice instead.
@@ -90,12 +91,13 @@ One tab, desktop only; Obsidian on mobile shows a desktop-only notice instead.
   falls back to true) and `copyLocation` (`beside` or `folder`, unknown falls
   back to `beside`); Replace keeps `copyLocation`, so the toggle returns to the
   last copy choice.
-- **Copy folder** (shown while the copy location is the copy folder): a vault path, default
+- **Copy folder** (shown while Save result is Copy into the copy folder): a vault path, default
   `OCR copies`. While typing, the field suggests the vault's visible folders
   whose path contains the text (path prefix matches first); a new path is
   allowed too. Outer slashes, empty and `.` segments are dropped; an empty
   path, a backslash, a `..` segment or a hidden segment (`.name`, which
-  Obsidian does not show) is not saved (on load it falls back to the default).
+  Obsidian does not show) is not saved: the field gets a red border and a
+  tooltip naming the folder still in use (on load it falls back to the default).
 - **Installation → Check installation:** names where `reprocess-raw` was found
   (`~/bin`, `/usr/local/bin`, then `PATH`) and runs `reprocess-raw
   --check-engine` for the chosen engine on the button.

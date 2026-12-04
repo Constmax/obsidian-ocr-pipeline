@@ -52,9 +52,9 @@ export const SAVE_RESULT_LABELS: Record<SaveResult, string> = {
 class FolderSuggest extends AbstractInputSuggest<string> {
 	constructor(
 		app: App,
-		private inputEl: HTMLInputElement,
+		private folderInputEl: HTMLInputElement,
 	) {
-		super(app, inputEl);
+		super(app, folderInputEl);
 	}
 
 	protected getSuggestions(query: string): string[] {
@@ -69,7 +69,7 @@ class FolderSuggest extends AbstractInputSuggest<string> {
 	selectSuggestion(folder: string): void {
 		this.setValue(folder);
 		// The text field saves on "input", as if the user had typed the path.
-		this.inputEl.dispatchEvent(new Event("input"));
+		this.folderInputEl.dispatchEvent(new Event("input"));
 		this.close();
 	}
 }
@@ -150,7 +150,7 @@ export class SettingsTab extends PluginSettingTab {
 				});
 		});
 
-		if (this.plugin.settings.copyLocation !== "folder") return;
+		if (saveResultOf(this.plugin.settings) !== "folder") return;
 		group.addSetting((setting) => {
 			setting
 				.setName("Copy folder")
@@ -163,8 +163,13 @@ export class SettingsTab extends PluginSettingTab {
 					t.setPlaceholder(DEFAULT_SETTINGS.copyFolder)
 						.setValue(this.plugin.settings.copyFolder)
 						.onChange(async (value) => {
-							// An empty or invalid path keeps the last valid folder.
+							// An empty or invalid path keeps the last valid folder; the field says so.
 							const folder = normalizeCopyFolder(value);
+							t.inputEl.toggleClass("ocr-invalid-input", folder === null);
+							t.inputEl.title =
+								folder === null
+									? `Not saved: use a vault path without "..", backslashes or hidden folders. Still using "${this.plugin.settings.copyFolder}".`
+									: "";
 							if (folder === null) return;
 							this.plugin.settings.copyFolder = folder;
 							await this.plugin.saveSettings();

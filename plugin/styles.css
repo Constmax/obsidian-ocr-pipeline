@@ -56,3 +56,8 @@
 	font-size: var(--font-ui-small);
 	color: var(--text-muted);
 }
+
+/* The copy folder field while its text is not a usable vault path (not saved). */
+.ocr-invalid-input {
+	border-color: var(--text-error);
+}
