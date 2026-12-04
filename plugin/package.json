@@ -1,7 +1,7 @@
 {
-	"name": "obsidian-ocr-preview",
+	"name": "obsidian-ocr-text-layer",
 	"version": "0.1.0",
-	"description": "Review view for OCR preview files of obsidian-ocr-pipeline",
+	"description": "Adds an OCR text layer to scanned PDFs in the vault (obsidian-ocr-pipeline)",
 	"main": "main.js",
 	"type": "module",
 	"private": true,

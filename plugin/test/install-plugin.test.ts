@@ -15,7 +15,8 @@ const REPO = join(PLUGIN_DIR, "..");
 const SCRIPT = join(PLUGIN_DIR, "install-plugin.sh");
 const MANIFEST_ID = (JSON.parse(readFileSync(join(PLUGIN_DIR, "manifest.json"), "utf8")) as { id: string }).id;
 /** The id before the English rename (f220066); installs may still carry it. */
-const LEGACY_ID = "ocr-vorschau";
+/** Earlier ids: before the English rename, and before the plugin became OCR Text Layer (#260). */
+const LEGACY_IDS = ["ocr-vorschau", "ocr-preview"];
 /** The config folder install-plugin.sh and setup.sh write to. */
 const CONFIG_DIR = ".obsidian";
 
@@ -66,11 +67,11 @@ test("--enable is idempotent and keeps other plugins", () => {
 	});
 });
 
-test("--enable disables the legacy id so two copies never run side by side", () => {
+test("--enable disables every earlier id so two copies never run side by side", () => {
 	withVault((vault) => {
 		writeFileSync(
 			join(vault, CONFIG_DIR, "community-plugins.json"),
-			JSON.stringify(["other", LEGACY_ID]),
+			JSON.stringify(["other", ...LEGACY_IDS]),
 		);
 		assert.equal(install(vault, "--enable").status, 0);
 		assert.deepEqual(enabled(vault), ["other", MANIFEST_ID]);
@@ -90,5 +91,6 @@ test("setup.sh and install-plugin.sh do not hard-code a plugin id", () => {
 		assert.equal(text.includes(`"${MANIFEST_ID}"`), false, `${script} hard-codes "${MANIFEST_ID}"`);
 		assert.equal(/plugins\/ocr-/.test(text), false, `${script} hard-codes a plugin folder`);
 	}
-	assert.equal(readFileSync(join(REPO, "setup.sh"), "utf8").includes(LEGACY_ID), false);
+	const setup = readFileSync(join(REPO, "setup.sh"), "utf8");
+	for (const id of LEGACY_IDS) assert.equal(setup.includes(`"${id}"`), false);
 });

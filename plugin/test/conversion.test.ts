@@ -7,11 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-	convertPdf,
-	abortChild,
 	checkEngine,
 	addTextLayer,
-	checkPdf2md,
 	stage1Path,
 	terminateProcessGroup,
 	type ConversionResult,
@@ -53,71 +50,22 @@ function spawnMock(
 	};
 }
 
-test("calls pdf2md with --out and cwd and returns exit code 0 with lines", async () => {
-	const calls: Array<{ command: string; args: string[]; options: unknown }> = [];
-	const child = new FakeChild();
-	const promise = convertPdf(
-		"raw/case-01.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
-		"/vault",
-		spawnMock(calls, child),
-	);
-
-	child.stdout.emit("data", "Analyzing case-01.pdf (scan pages @ 150 dpi) ...\n");
-	child.stdout.emit("data", "→ p.1: 12.3 s | 100 l. Textlayer → OCR\n");
-	child.stderr.emit("data", "\n");
-	child.emit("close", 0);
-
-	const result = await promise;
-	assert.deepEqual(calls, [
-		{
-			command: "/Users/test/bin/pdf2md",
-			args: ["raw/case-01.pdf", "--out", "_ocr-preview", "--fortschritt"],
-			options: { cwd: "/vault", stdio: ["ignore", "pipe", "pipe"] },
-		},
-	]);
-	assert.equal(result.code, 0);
-	assert.equal(result.signal, null);
-	assert.equal(result.timeout, false);
-	assert.deepEqual(result.stdoutLast, [
-		"Analyzing case-01.pdf (scan pages @ 150 dpi) ...",
-		"→ p.1: 12.3 s | 100 l. Textlayer → OCR",
-	]);
-	assert.deepEqual(result.stderrLast, []);
-});
-
 test("line spread across two data events counts as one", async () => {
 	const child = new FakeChild();
-	const promise = convertPdf(
-		"raw/case-01.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
-		"/vault",
-		spawnMock([], child),
-	);
+	const promise = addTextLayer("raw/case-01.pdf", "/Users/test/bin/reprocess-raw", "/vault", spawnMock([], child));
 
-	child.stdout.emit("data", "→ p.1: 12.3 s | 100 l. Text");
-	child.stdout.emit("data", "layer → OCR\n");
+	child.stdout.emit("data", "🔍 Checking depend");
+	child.stdout.emit("data", "encies...\n");
 	child.stdout.emit("data", "last line without newline");
 	child.emit("close", 0);
 
 	const result = await promise;
-	assert.deepEqual(result.stdoutLast, [
-		"→ p.1: 12.3 s | 100 l. Textlayer → OCR",
-		"last line without newline",
-	]);
+	assert.deepEqual(result.stdoutLast, ["🔍 Checking dependencies...", "last line without newline"]);
 });
 
 test("exit code non-zero: stderr lines returned, only last 5", async () => {
 	const child = new FakeChild();
-	const promise = convertPdf(
-		"raw/broken.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
-		"/vault",
-		spawnMock([], child),
-	);
+	const promise = addTextLayer("raw/broken.pdf", "/Users/test/bin/reprocess-raw", "/vault", spawnMock([], child));
 
 	child.stdout.emit("data", "something\n");
 	for (let i = 1; i <= 7; i++) {
@@ -132,15 +80,9 @@ test("exit code non-zero: stderr lines returned, only last 5", async () => {
 
 test("error on start (child emits 'error') gives null code", async () => {
 	const child = new FakeChild();
-	const promise = convertPdf(
-		"raw/x.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
-		"/vault",
-		spawnMock([], child),
-	);
+	const promise = addTextLayer("raw/x.pdf", "/Users/test/bin/reprocess-raw", "/vault", spawnMock([], child));
 
-	child.emit("error", new Error("ENOENT: pdf2md missing"));
+	child.emit("error", new Error("ENOENT: reprocess-raw missing"));
 
 	const result = await promise;
 	assert.equal(result.code, null);
@@ -153,10 +95,9 @@ test("error on start (child emits 'error') gives null code", async () => {
 });
 
 test("spawnFn throws synchronously: null code, message in stderrLast", async () => {
-	const result: ConversionResult = await convertPdf(
+	const result: ConversionResult = await addTextLayer(
 		"raw/x.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
+		"/Users/test/bin/reprocess-raw",
 		"/vault",
 		() => {
 			throw new Error("spawn not available");
@@ -169,10 +110,9 @@ test("spawnFn throws synchronously: null code, message in stderrLast", async () 
 test("onChild reports child process", async () => {
 	const child = new FakeChild();
 	let reported: unknown = null;
-	const promise = convertPdf(
+	const promise = addTextLayer(
 		"raw/case-01.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
+		"/Users/test/bin/reprocess-raw",
 		"/vault",
 		spawnMock([], child),
 		{
@@ -187,190 +127,15 @@ test("onChild reports child process", async () => {
 	assert.equal(reported, child);
 });
 
-test("timeout: hanging child gets SIGTERM twice, then SIGKILL, timeout: true", async () => {
-	const child = new FakeChild();
-	const promise = convertPdf(
-		"raw/hanging.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
-		"/vault",
-		spawnMock([], child),
-		{ idleTimeoutMs: 20, gracePeriodMs: 30, killDelayMs: 30 },
-	);
-
-	child.stdout.emit("data", "→ p.1: 12.3 s\n");
-
-	const result = await promise;
-	assert.deepEqual(child.signals, ["SIGTERM", "SIGTERM", "SIGKILL"]);
-	assert.equal(result.timeout, true);
-	assert.equal(result.code, null);
-	assert.equal(result.signal, "SIGKILL");
-	assert.deepEqual(result.stdoutLast, ["→ p.1: 12.3 s"]);
-});
-
-test("timeout: child exits cleanly on SIGTERM (code 6), no SIGKILL", async () => {
-	const child = new FakeChild();
-	child.exitOnSigterm = 6;
-	const promise = convertPdf(
-		"raw/hanging.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
-		"/vault",
-		spawnMock([], child),
-		{ idleTimeoutMs: 20, gracePeriodMs: 200 },
-	);
-
-	const result = await promise;
-	assert.deepEqual(child.signals, ["SIGTERM"]);
-	assert.equal(result.timeout, true);
-	assert.equal(result.code, 6);
-	assert.equal(result.signal, null);
-});
-
-test("abortChild: hanging child gets a second SIGTERM after the grace period, then SIGKILL", async () => {
-	const child = new FakeChild();
-
-	abortChild(child as unknown as ChildProcess, 20, 40);
-	assert.deepEqual(child.signals, ["SIGTERM"]);
-
-	await new Promise((done) => setTimeout(done, 35));
-	assert.deepEqual(child.signals, ["SIGTERM", "SIGTERM"]);
-
-	await new Promise((done) => setTimeout(done, 50));
-	assert.deepEqual(child.signals, ["SIGTERM", "SIGTERM", "SIGKILL"]);
-});
-
-test("abortChild: a child writing its partial file on the second SIGTERM gets no SIGKILL", async () => {
-	// Issue #105: pdf2md stops the current page on the second signal and
-	// exits 6 with the pages before it; SIGKILL would lose that file.
-	const child = new FakeChild();
-	child.exitOnSigterm = 6;
-	child.sigtermsToExit = 2;
-
-	abortChild(child as unknown as ChildProcess, 20, 20);
-	await new Promise((done) => setTimeout(done, 80));
-
-	assert.deepEqual(child.signals, ["SIGTERM", "SIGTERM"]);
-	assert.equal(child.exitCode, 6);
-});
-
-test("idle timeout: a long run is not stopped while it keeps writing", async () => {
-	// Issue #105: a 60-page document runs far past any fixed limit; only
-	// silence means the child hangs.
-	const child = new FakeChild();
-	const promise = convertPdf(
-		"raw/long.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
-		"/vault",
-		spawnMock([], child),
-		{ idleTimeoutMs: 40 },
-	);
-
-	for (let page = 1; page <= 60; page++) {
-		await new Promise((done) => setTimeout(done, 5));
-		child.stderr.emit(
-			"data",
-			`{"typ": "seite", "nr": ${page}, "von": 60, "sekunden": 55.0, "herkunft": "ocr", "entgleist": false}\n`,
-		);
-	}
-	child.emit("close", 0, null);
-
-	const result = await promise;
-	assert.equal(result.timeout, false);
-	assert.deepEqual(child.signals, []);
-});
-
-test("abortChild: exited child receives no signal", () => {
-	const child = new FakeChild();
-	child.exitCode = 6;
-
-	abortChild(child as unknown as ChildProcess, 20);
-	assert.deepEqual(child.signals, []);
-});
-
 test("process terminated by signal: signal reported", async () => {
 	const child = new FakeChild();
-	const promise = convertPdf(
-		"raw/case-01.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
-		"/vault",
-		spawnMock([], child),
-	);
+	const promise = addTextLayer("raw/case-01.pdf", "/Users/test/bin/reprocess-raw", "/vault", spawnMock([], child));
 
 	child.emit("close", null, "SIGTERM");
 
 	const result = await promise;
 	assert.equal(result.code, null);
 	assert.equal(result.signal, "SIGTERM");
-});
-
-test("calls pdf2md with --seiten when pages set", async () => {
-	const calls: Array<{ command: string; args: string[]; options: unknown }> = [];
-	const child = new FakeChild();
-	const promise = convertPdf(
-		"raw/case-01.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
-		"/vault",
-		spawnMock(calls, child),
-		{ pages: "1,3-5" },
-	);
-
-	child.emit("close", 0);
-	await promise;
-	assert.deepEqual(calls[0]!.args, [
-		"raw/case-01.pdf",
-		"--out",
-		"_ocr-preview",
-		"--seiten",
-		"1,3-5",
-		"--fortschritt",
-	]);
-});
-
-test("without pages: no --seiten in args", async () => {
-	const calls: Array<{ command: string; args: string[]; options: unknown }> = [];
-	const child = new FakeChild();
-	const promise = convertPdf(
-		"raw/case-01.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
-		"/vault",
-		spawnMock(calls, child),
-	);
-
-	child.emit("close", 0);
-	await promise;
-	assert.deepEqual(calls[0]!.args, [
-		"raw/case-01.pdf",
-		"--out",
-		"_ocr-preview",
-		"--fortschritt",
-	]);
-});
-
-test("empty pages string: no --seiten in args", async () => {
-	const calls: Array<{ command: string; args: string[]; options: unknown }> = [];
-	const child = new FakeChild();
-	const promise = convertPdf(
-		"raw/case-01.pdf",
-		"_ocr-preview",
-		"/Users/test/bin/pdf2md",
-		"/vault",
-		spawnMock(calls, child),
-		{ pages: "" },
-	);
-
-	child.emit("close", 0);
-	await promise;
-	assert.deepEqual(calls[0]!.args, [
-		"raw/case-01.pdf",
-		"--out",
-		"_ocr-preview",
-		"--fortschritt",
-	]);
 });
 
 // ── Stage 1: addTextLayer ──────────────────────────────────────────
@@ -665,36 +430,25 @@ test("engine check: a CLI that cannot start is a reason too", async () => {
 	assert.equal(await quiet, "reprocess-raw --check-engine failed (exit code 1)");
 });
 
-test("pdf2md check: runs against the preview folder and keeps every line", async () => {
-	const calls: Array<{ command: string; args: string[]; options: object }> = [];
+test("engine check: a silent check is stopped after the timeout and says so", async () => {
 	const child = new FakeChild();
-	const promise = checkPdf2md("/x/pdf2md", "_ocr-preview", "/vault", spawnMock(calls, child));
+	const promise = checkEngine("apple", "/x/reprocess-raw", "/vault", spawnMock([], child), 20);
 
-	child.stdout.emit("data", "[ ok ] python: 3.12\n[fehlt] mlx_vlm: nicht installiert\n\n—\n");
-	child.stderr.emit("data", "Hinweis: Modell fehlt\n");
-	child.emit("close", 4);
-	assert.deepEqual(await promise, {
-		code: 4,
-		lines: ["[ ok ] python: 3.12", "[fehlt] mlx_vlm: nicht installiert", "—", "Hinweis: Modell fehlt"],
-	});
-	assert.equal(calls[0]!.command, "/x/pdf2md");
-	assert.deepEqual(calls[0]!.args, ["--check", "--out", "_ocr-preview"]);
-	assert.equal((calls[0]!.options as { cwd: string }).cwd, "/vault");
+	assert.equal(await promise, "reprocess-raw --check-engine did not answer");
+	assert.deepEqual(child.signals, ["SIGKILL"]);
 });
 
-test("pdf2md check: a missing pdf2md names its path", async () => {
+test("engine check: output restarts the timeout, so a slow check that keeps writing is not stopped", async () => {
+	// Issue #105: only silence means the child hangs.
 	const child = new FakeChild();
-	const promise = checkPdf2md("/x/pdf2md", "_ocr-preview", "/vault", spawnMock([], child));
+	const promise = checkEngine("paddle", "/x/reprocess-raw", "/vault", spawnMock([], child), 40);
 
-	child.emit("error", new Error("spawn /x/pdf2md ENOENT"));
-	assert.deepEqual(await promise, { code: null, lines: ["pdf2md not found (/x/pdf2md)"] });
-});
+	for (let step = 1; step <= 20; step++) {
+		await new Promise((done) => setTimeout(done, 5));
+		child.stdout.emit("data", `checking ${step}\n`);
+	}
+	child.emit("close", 0, null);
 
-test("pdf2md check: a stopped check says so once", async () => {
-	const child = new FakeChild();
-	const promise = checkPdf2md("/x/pdf2md", "_ocr-preview", "/vault", spawnMock([], child));
-
-	child.stderr.emit("data", "Traceback\n");
-	child.emit("close", null, "SIGTERM");
-	assert.deepEqual(await promise, { code: null, lines: ["Traceback", "pdf2md --check stopped (SIGTERM)"] });
+	assert.equal(await promise, null);
+	assert.deepEqual(child.signals, []);
 });

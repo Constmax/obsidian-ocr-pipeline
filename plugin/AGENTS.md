@@ -1,9 +1,9 @@
 # plugin/AGENTS.md
 
-Stage 3: the Obsidian plugin (TypeScript, esbuild, no React). A thin client:
-it spawns the installed CLIs and reads what `contracts/` pins
-(`docs/plugin-roadmap.md`). Views, commands and settings:
-`docs/review-view.md`.
+Stage 3: the Obsidian plugin "OCR Text Layer" (TypeScript, esbuild, no
+React). One action, **Add OCR text layer**, as a thin client: it spawns
+`reprocess-raw` and reads what `contracts/` pins (`docs/plugin-roadmap.md`).
+Action, settings and smoke test: `docs/review-view.md`.
 
 ## Build and ship
 
@@ -21,23 +21,8 @@ it spawns the installed CLIs and reads what `contracts/` pins
   Tests import `src/` modules directly with `.ts` extensions
   (`allowImportingTsExtensions`).
 - Keep logic in modules without Obsidian imports (like `ocr-settings.ts`,
-  `preview-parser.ts`) so it runs under `node --test`. `sync.test.ts` shims
-  `window` and rAF; code touching `window.pdfjsLib`, `MarkdownRenderer` or the
-  real DOM is verified by a smoke test in Obsidian, and the PR says which
-  steps you ran there.
-- ESLint uses `eslint-plugin-obsidianmd`. The `sentence-case` rule covers
-  `src/settings.ts` only (older UI strings elsewhere still violate it);
-  `no-console` allows `error` and `warn`.
-
-## Obsidian API invariants
-
-- **View methods:** name the method that opens a preview `openPreview()`.
-  A custom `open()` on an `ItemView` / `View` subclass collides with
-  Obsidian's internal `View.prototype.open(containerEl)` lifecycle.
-- **pdf.js:** `loadPdfJs()` may not attach to `window.pdfjsLib`. Use
-  `const pdfjs = window.pdfjsLib ?? await loadPdfJs(); (window as any).pdfjsLib = pdfjs;`.
-- **UI construction:** call `ensureUiBuilt()` before `openPreview()`,
-  `update()`, `setState()` and `onOpen()`, so leaf restores and conversions
-  always meet built subcomponents.
-- **Startup:** reconcile the cache and open initial previews inside
-  `app.workspace.onLayoutReady(...)`, once the vault metadata is complete.
+  `text-layer.ts`, `conversion-controller.ts`) so it runs under `node --test`.
+  Code touching Notices, modals or the settings tab is verified by the smoke
+  test in `docs/review-view.md`, and the PR says which steps you ran there.
+- ESLint uses `eslint-plugin-obsidianmd`. The `sentence-case` rule covers all
+  of `src/`; `no-console` allows `error` and `warn`.

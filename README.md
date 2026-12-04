@@ -224,7 +224,7 @@ ocrmypdf_paddle/ Stufe 1 — OCRmyPDF-Engine-Plugin mit PaddleOCR (RapidOCR),
 pdf2md/          Stufe 2 — pdf2md.py (CLI) + conversion.py (Runner) + layout.py
                  + ocr.py + assembly.py + dictionary.py + page_cache.py,
                  Testsuite in pdf2md/test/
-plugin/          Stufe 3 — Abgleich-Ansicht (Obsidian-Plugin, TypeScript)
+plugin/          Stufe 3 — Obsidian-Plugin „OCR Text Layer“ (TypeScript)
 contracts/       CLI-Vertrag zwischen den Stufen und dem Plugin (docs/cli-contract.md)
 bench/           Benchmark-Harness und Messergebnisse
 docs/            Installation, Flag-Referenz, CLI-Vertrag, Vorschau-Format, Plugin-Ansicht,

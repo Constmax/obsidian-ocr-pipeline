@@ -59,7 +59,7 @@ The plugin spawns `pdf2md` from the vault root with the preview's vault-relative
 
 ## 5. Shared Constants
 
-- **Input formats:** `inputSuffixes` = `INPUT_SUFFIXES` in `pdf2md/conversion.py` = `CONVERTIBLE_EXTENSIONS` in `plugin/src/input-formats.ts`.
+- **Input formats:** `inputSuffixes` = `INPUT_SUFFIXES` in `pdf2md/conversion.py`; the plugin no longer reads it (#260).
 - **Preview format version:** `previewFormat` = `vorschau-format` written by `assembly.build_frontmatter` = `SUPPORTED_PREVIEW_FORMAT` in the parser. The review view shows a notice for a preview with an unknown version.
 
 ## 6. Installation Check

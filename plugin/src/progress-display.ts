@@ -1,4 +1,4 @@
-// Progress display of a running conversion (Issue #26): a persistent notice
+// Progress display of a running OCR run (Issue #26): a persistent notice
 // the user can hide without ending the run, and a status-bar item that shows
 // the same progress for the whole run and brings the notice back on click.
 // Free of Obsidian imports so it runs under `node --test`; conversion-host.ts
@@ -22,7 +22,7 @@ export interface ProgressSurfaces {
 	};
 }
 
-const NOTICE_PREFIX = "OCR Preview: ";
+const NOTICE_PREFIX = "OCR Text Layer: ";
 
 /** The status-bar text for a message that brings none of its own. */
 export function statusBarText(message: string): string {
