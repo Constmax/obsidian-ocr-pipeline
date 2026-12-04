@@ -50,8 +50,9 @@ The plugin is where the user meets this code. Domain terms: `CONTEXT.md`.
 - **Diagnose first.** For a bug: reproduce it, find the cause, then fix,
   with `mattpocock-skills:diagnosing-bugs`. The PR states the cause.
 - **Language.** Code, comments, commit messages, `docs/` and the AGENTS
-  files are English. `README.md` and `bench/ERGEBNIS.md` are German. Docs
-  use the English option names; the German aliases still work.
+  files are English. `README.md` and `bench/ERGEBNIS.md` are German, and so
+  are the vault-side `skill/SKILL.md` and `docs/log-und-git.md` where they
+  quote the vault. Docs use the English option names.
 
 ## Before you change
 

@@ -7,7 +7,7 @@
 # main.js is verified against src/ in CI (.github/workflows/ci.yml);
 # locally the script warns if src/ or main.js differs from the commit.
 #
-# Usage:  VAULT_ROOT=~/JuraExamenVault plugin/install-plugin.sh [--symlink] [--build] [--enable]
+# Usage:  VAULT_ROOT=<vault> plugin/install-plugin.sh [--symlink] [--build] [--enable]
 #         plugin/install-plugin.sh --print-id
 
 set -euo pipefail
@@ -92,7 +92,7 @@ echo
 echo "== Vault"
 if [ -z "${VAULT_ROOT:-}" ]; then
     echo "   !! VAULT_ROOT is not set."
-    echo "      VAULT_ROOT=~/JuraExamenVault plugin/install-plugin.sh"
+    echo "      VAULT_ROOT=<vault> plugin/install-plugin.sh"
     exit 1
 fi
 VAULT_ROOT="${VAULT_ROOT/#\~/$HOME}"
