@@ -45,11 +45,11 @@ export class ProgressPresenter implements ProgressDisplay {
 		surfaces.statusBar.show(statusBarText(message));
 	}
 
-	setMessage(message: string, status: string = statusBarText(message)): void {
+	setMessage(message: string): void {
 		if (this.ended) return;
 		this.message = message;
 		if (this.notice?.isShown()) this.notice.setMessage(message);
-		this.surfaces.statusBar.show(status);
+		this.surfaces.statusBar.show(statusBarText(message));
 	}
 
 	/** End of the run: removes the notice and the status-bar item. */

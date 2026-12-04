@@ -42,12 +42,12 @@ function setup() {
 			hide: () => status.push(null),
 		},
 	};
-	const presenter = new ProgressPresenter(surfaces, 'OCR Text Layer: Converting "a" …', () => cancels++);
+	const presenter = new ProgressPresenter(surfaces, 'OCR Text Layer: Adding a text layer to "a" …', () => cancels++);
 	return { presenter, notices, status, cancels: () => cancels };
 }
 
 test("statusBarText only drops the notice prefix", () => {
-	assert.equal(statusBarText('OCR Text Layer: Converting "BGB — AT" …'), 'OCR: Converting "BGB — AT" …');
+	assert.equal(statusBarText('OCR Text Layer: Adding a text layer to "BGB — AT" …'), 'OCR: Adding a text layer to "BGB — AT" …');
 	assert.equal(statusBarText('OCR Text Layer: "a" is being cancelled …'), 'OCR: "a" is being cancelled …');
 	assert.equal(statusBarText("other"), "OCR: other");
 });
@@ -55,20 +55,20 @@ test("statusBarText only drops the notice prefix", () => {
 test("a run shows a notice and the status bar; progress updates both", () => {
 	const { presenter, notices, status } = setup();
 	assert.equal(notices.length, 1);
-	presenter.setMessage('OCR Text Layer: Converting "a" — page 1 of 3 …', 'OCR: page 1 of 3 — Converting "a"');
+	presenter.setMessage('OCR Text Layer: "a" is being cancelled …');
 	assert.deepEqual(notices[0]!.messages, [
-		'OCR Text Layer: Converting "a" …',
-		'OCR Text Layer: Converting "a" — page 1 of 3 …',
+		'OCR Text Layer: Adding a text layer to "a" …',
+		'OCR Text Layer: "a" is being cancelled …',
 	]);
-	assert.deepEqual(status, ['OCR: Converting "a" …', 'OCR: page 1 of 3 — Converting "a"']);
+	assert.deepEqual(status, ['OCR: Adding a text layer to "a" …', 'OCR: "a" is being cancelled …']);
 });
 
 test("a hidden notice leaves the run and the status bar going", () => {
 	const { presenter, notices, status, cancels } = setup();
 	notices[0]!.hide();
-	presenter.setMessage('OCR Text Layer: Converting "a" — page 2 of 3 …', 'OCR: page 2 of 3 — Converting "a"');
-	assert.deepEqual(notices[0]!.messages, ['OCR Text Layer: Converting "a" …']);
-	assert.equal(status.at(-1), 'OCR: page 2 of 3 — Converting "a"');
+	presenter.setMessage('OCR Text Layer: "a" is being cancelled …');
+	assert.deepEqual(notices[0]!.messages, ['OCR Text Layer: Adding a text layer to "a" …']);
+	assert.equal(status.at(-1), 'OCR: "a" is being cancelled …');
 	assert.equal(cancels(), 0);
 });
 
@@ -77,10 +77,10 @@ test("reopen brings back a hidden notice with the current message and Cancel", (
 	presenter.reopen();
 	assert.equal(notices.length, 1, "a shown notice is not opened twice");
 	notices[0]!.hide();
-	presenter.setMessage('OCR Text Layer: Converting "a" — page 2 of 3 …');
+	presenter.setMessage('OCR Text Layer: "a" is being cancelled …');
 	presenter.reopen();
 	assert.equal(notices.length, 2);
-	assert.deepEqual(notices[1]!.messages, ['OCR Text Layer: Converting "a" — page 2 of 3 …']);
+	assert.deepEqual(notices[1]!.messages, ['OCR Text Layer: "a" is being cancelled …']);
 	notices[1]!.onCancel!();
 	assert.equal(cancels(), 1);
 });

@@ -21,8 +21,6 @@ const PDF: PdfSource = { path: "raw/case-01.pdf", basename: "case-01" };
 class FakeHost implements ConversionHost {
 	notices: string[] = [];
 	progress: string[] = [];
-	/** Status-bar texts the controller passed with a message. */
-	statusTexts: string[] = [];
 	hidden = 0;
 	cancelControl: (() => void) | null = null;
 	basePath: string | null = "/vault";
@@ -34,9 +32,8 @@ class FakeHost implements ConversionHost {
 		this.progress.push(message);
 		this.cancelControl = onCancel;
 		return {
-			setMessage: (text, status) => {
+			setMessage: (text) => {
 				this.progress.push(text);
-				if (status !== undefined) this.statusTexts.push(status);
 			},
 			hide: () => {
 				this.hidden++;

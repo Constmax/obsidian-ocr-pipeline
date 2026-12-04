@@ -8,14 +8,16 @@ Until #260 the plugin was "OCR Preview" (id `ocr-preview`) with a three-column
 review view for Stage-2 previews. That view left with pdf2md (archived under
 the tag `pdf2md-archiv`). A vault that had the old plugin keeps its folder
 `.obsidian/plugins/ocr-preview/`: disable and delete it there, then enable
-"OCR Text Layer". The OCR engine has to be chosen again; everything else the
-old plugin saved belonged to the review view.
+"OCR Text Layer". The OCR engine has to be chosen again, and a hotkey bound
+to the old command (`ocr-preview:create-searchable-copy`) has to be bound to
+the new one; everything else the old plugin saved belonged to the review
+view.
 
 ## The action
 
 - **PDF file menu:** "Add OCR text layer" on every PDF.
-- **Command palette:** "Add OCR text layer" (command id `add-ocr-text-layer`)
-  asks for a PDF from the vault, then runs the same action.
+- **Command palette:** "OCR Text Layer: Add text layer to PDF" (command id
+  `add-text-layer`) asks for a PDF from the vault, then runs the same action.
 
 Only PDFs are offered: `reprocess-raw` takes PDF input only (#100). One run at
 a time; a second request shows a notice instead.
@@ -97,7 +99,7 @@ Obsidian), `npm run build`.
    status-bar item → the notice is back with **Cancel**.
 4. At the end the notice says the original is in the trash; the PDF keeps its
    path and its text is now selectable and searchable.
-5. Command palette → **Add OCR text layer** → the PDF search opens; pick a PDF
+5. Command palette → **OCR Text Layer: Add text layer to PDF** → the PDF search opens; pick a PDF
    that already has text everywhere → the run is refused and the PDF is
    unchanged.
 6. Start a run and **Cancel** → the notice says the PDF is unchanged.

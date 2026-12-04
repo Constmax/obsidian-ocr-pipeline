@@ -1,5 +1,7 @@
 # Plugin Architecture: Thin Client over the Installed CLIs
 
+_Since #260 the plugin ("OCR Text Layer") offers only the OCR text layer action; the review view and every pdf2md path were removed with pdf2md._
+
 This document records the architecture decision for the Obsidian plugin
 (`plugin/`), what it does today, and what is still missing. It does **not**
 track bugs or the work order: open work lives in the

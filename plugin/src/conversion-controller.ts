@@ -24,11 +24,8 @@ export interface PdfSource {
 }
 
 export interface ProgressDisplay {
-	/**
-	 * `status` is the shorter status-bar text; without it the display derives
-	 * one from `message`.
-	 */
-	setMessage(message: string, status?: string): void;
+	/** Updates the notice; the display derives the status-bar text from it. */
+	setMessage(message: string): void;
 	hide(): void;
 }
 

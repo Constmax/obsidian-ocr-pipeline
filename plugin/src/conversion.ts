@@ -148,8 +148,6 @@ interface RunOptions {
 	onChild?: (child: ChildProcess) => void;
 	/** Sees every stderr line; returning false keeps it out of `stderrLast`. */
 	onStderrLine?: (line: string) => boolean;
-	/** Sees every stdout line; returning false keeps it out of `stdoutLast`. */
-	onStdoutLine?: (line: string) => boolean;
 }
 
 /** Spawns one CLI call and collects its result. */
@@ -177,7 +175,7 @@ function runProcess(
 		options.onChild?.(child);
 		const stdoutLast: string[] = [];
 		const stderrLast: string[] = [];
-		const stdoutBuf = lineBuffer(stdoutLast, options.onStdoutLine);
+		const stdoutBuf = lineBuffer(stdoutLast);
 		const stderrBuf = lineBuffer(stderrLast, options.onStderrLine);
 
 		// Only silence means the child hangs (Issue #105): every chunk of

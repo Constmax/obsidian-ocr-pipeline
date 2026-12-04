@@ -1,5 +1,7 @@
 # Safe Stage-1 OCR from the Obsidian review view
 
+_Since #260 the plugin ("OCR Text Layer") offers only the OCR text layer action; the review view and every pdf2md path were removed with pdf2md._
+
 **Status:** Implemented (#63 `reprocess-raw --output`, #64 process module, #65
 settings, #66 action and entry points, #67 page exemptions); since #180 the
 action writes into the source with `reprocess-raw --in-place`. Kept as the design

@@ -25,8 +25,8 @@ export default class OcrTextLayerPlugin extends Plugin {
 		await this.loadSettings();
 
 		this.addCommand({
-			id: "add-ocr-text-layer",
-			name: "Add OCR text layer",
+			id: "add-text-layer",
+			name: "Add text layer to PDF",
 			callback: () => this.selectPdfForTextLayer(),
 		});
 

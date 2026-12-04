@@ -1,6 +1,6 @@
 # CLI Contract — Stages 1/2 ↔ Plugin
 
-_Issue #55. The plugin is a thin client: it spawns `pdf2md` and `reprocess-raw` and reads their output. Everything it relies on is pinned in [`contracts/cli-contract.json`](../contracts/cli-contract.json) and [`contracts/progress-v1.jsonl`](../contracts/progress-v1.jsonl). Both test suites read these files (`pdf2md/test/test_cli_contract.py`, `pdf2md/test/test_cases.py`, `bin/test/test_stage1_contract.py`, `plugin/test/cli-contract.test.ts`, `plugin/test/page-cases.test.ts`), so a change on only one side turns CI red. The Markdown preview file has its own specification in [`preview-format.md`](preview-format.md)._
+_Issue #55. The plugin is a thin client: it spawns `reprocess-raw` and reads its output (until #260 it spawned `pdf2md` too). Everything it relies on is pinned in [`contracts/cli-contract.json`](../contracts/cli-contract.json) and [`contracts/progress-v1.jsonl`](../contracts/progress-v1.jsonl). Both test suites read these files (`pdf2md/test/test_cli_contract.py`, `pdf2md/test/test_cases.py`, `bin/test/test_stage1_contract.py`, `plugin/test/cli-contract.test.ts`), so a change on only one side turns CI red. The Markdown preview file has its own specification in [`preview-format.md`](preview-format.md)._
 
 To change the contract, change the JSON file first, then both sides, in one PR.
 
