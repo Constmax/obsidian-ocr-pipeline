@@ -1,7 +1,7 @@
 #!/bin/bash
 # SessionStart hook for Claude Code on the web: installs the Linux toolchain
 # that `make check` needs, mirroring .github/workflows/ci.yml. The Apple-only
-# parts of setup.sh (brew, MLX, Apple Vision) are out of scope here.
+# parts of setup.sh (brew, Apple Vision) are out of scope here.
 # Idempotent: every step checks first, so a resumed session costs seconds.
 # Async: the session starts at once while this runs in the background; it is
 # finished when $VENV_ROOT/.session-start.done exists (log: .session-start.log).

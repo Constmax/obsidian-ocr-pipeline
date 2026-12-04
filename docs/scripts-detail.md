@@ -204,17 +204,17 @@ Underlying verification tool, executable independently: extracts every page via 
 
 `pdf-auto` (per group), `pdf-combine` and `pdf-workflow` run one shared
 sequence, `run_pdf_pipeline` in `pdf-lib.sh`: merge the inputs, the three
-stages below, OCR with the quality gate, re-merge the halves, write the
+steps below, OCR with the quality gate, re-merge the halves, write the
 result. The scripts differ only in how they find their inputs and in two OCR
 flags (`pdf-combine` passes `--force-ocr` on request and never unpaper's
 `--clean`). The output file is written last and only when every step
 succeeded; on any failure the script prints a `❌` line and leaves no file at
 the output path. Intermediate files never land next to the inputs.
 
-Prior to OCR, every PDF passes through three automated stages without requiring flags:
+Prior to OCR, every PDF passes through three automated steps without requiring flags:
 
 ```
-Stage 1: MediaBox Fix        Stage 2: Downscale         Stage 3: Column Split
+Step 1: MediaBox Fix         Step 2: Downscale          Step 3: Column Split
 ┌──────────────────┐       ┌─────────────────┐        ┌──────────────────┐
 │ Page side >      │  →    │ 300 DPI         │   →    │ (if --split-     │
 │ 1263 pts?        │       │ Bicubic         │        │  columns active) │
@@ -223,7 +223,7 @@ Stage 1: MediaBox Fix        Stage 2: Downscale         Stage 3: Column Split
 └──────────────────┘       └─────────────────┘        └──────────────────┘
 ```
 
-### Stage 1: MediaBox Fix
+### Step 1: MediaBox Fix
 
 **Problem**: Certain PDFs (typically Hemmer scans) define MediaBox using image pixel dimensions (e.g., 2439×3413 pts @ 72 PPI), setting logical page dimensions to 33.9 × 47.4 inches. Rasterizing at 300 DPI during OCR yields 144 megapixels per page, exceeding available RAM (even on 16 GB systems).
 
@@ -231,7 +231,7 @@ Stage 1: MediaBox Fix        Stage 2: Downscale         Stage 3: Column Split
 
 No flag required — executes automatically prior to downscaling.
 
-### Stage 2: Pre-OCR Downscaling
+### Step 2: Pre-OCR Downscaling
 
 Implemented via Ghostscript intermediary stage between MediaBox Fix and OCRmyPDF:
 
