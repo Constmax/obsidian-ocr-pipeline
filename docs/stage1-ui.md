@@ -1,6 +1,6 @@
 # Safe Stage-1 OCR from the Obsidian plugin
 
-_Since #260 the plugin ("OCR Text Layer") offers only the OCR text layer action; the review view and every pdf2md path were removed with pdf2md._
+_Since #260 this action is the plugin's only one ("OCR Text Layer")._
 
 **Status:** Implemented (#63 `reprocess-raw --output`, #64 process module, #65
 settings, #66 action and entry points, #67 page exemptions); since #180 the
@@ -51,7 +51,7 @@ engine.
   separate, exceptional workflow.
 - Cancellation terminates the whole process group, including OCRmyPDF and its
   child processes.
-- The plugin runs at most one Stage-1 or Stage-2 conversion at a time.
+- The plugin runs at most one OCR run at a time.
 
 These are release gates, not later polish.
 
@@ -137,8 +137,7 @@ only happens if Obsidian is still running when the grace period ends.
 
 **Complete when:** unit tests cover exact arguments, spawn errors, ordinary
 failure, cancellation escalation, and callback behavior; a local process-tree
-test proves that no descendant remains after cancellation; and all existing
-Stage-2 conversion tests stay green.
+test proves that no descendant remains after cancellation.
 
 ## 3. Implement the default user workflow
 
@@ -155,16 +154,10 @@ Expose the action from:
 - the PDF file menu; and
 - a command that asks the user to select a PDF.
 
-Pure OCR stays out of the comparison view: creating a searchable copy never
-opens or requires it, so the view exposes no entry point for this action.
-
-On success, show a notice with an action to open the sibling PDF. Do not run the
-Markdown cache inventory or Stage-2 reconciliation for a Stage-1-only result.
+On success, show a notice with an action to open the sibling PDF.
 
 *Implemented in #66* as `runSearchableCopy` in `src/searchable-copy.ts`, reached
-from the PDF file menu and the command **Create searchable copy (OCR)**. #66
-also added a comparison-view More-menu entry through `currentPdf()`; #96
-removed it. The destination check asks the vault adapter, so a file Obsidian
+from the PDF file menu and the command **Create searchable copy (OCR)**. The destination check asks the vault adapter, so a file Obsidian
 has not indexed also counts. Instead of a notice button, the action waits up
 to two seconds for the vault index and opens the new PDF in a new tab. On mobile it shows only the desktop-only message.
 
@@ -231,9 +224,8 @@ Headless plugin tests:
 - collision detection before spawn;
 - spawn and non-zero-exit errors;
 - process-group cancellation and escalation;
-- settings defaults, validation, and migration;
-- B5 exemption rerun arguments; and
-- no regression in the existing Stage-2 workflow.
+- settings defaults, validation, and migration; and
+- B5 exemption rerun arguments.
 
 Shell integration tests:
 
