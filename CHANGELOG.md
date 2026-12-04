@@ -21,6 +21,11 @@ plugin folder.
 
 ### Added
 
+- `npm run lint` fails on any warning (#226). CI runs with read-only
+  permissions, cancels a superseded run, and checks the shellcheck download
+  against its checksum (#229).
+- README: the engine table names `auto`/PaddleOCR, and a list of known limits
+  (#230).
 - The Stage-1 venv is installed from `requirements/ocrmypdf.lock` (hashes,
   no upgrades), so a rerun of `setup.sh` installs exactly what the checkout
   pins; a test keeps every other OCRmyPDF pin equal to the lock (#227).

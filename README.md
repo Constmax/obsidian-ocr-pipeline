@@ -146,8 +146,13 @@ Komplette Flag-Referenz: [docs/scripts-detail.md](docs/scripts-detail.md).
 
 ### OCR-Engine wählen
 
+Ohne `--engine` gilt `auto`: PaddleOCR im schnellen Modus (Apple Vision liest,
+PP-OCRv5 liest Zitatzeilen nach), wenn es eingerichtet ist, sonst Apple Vision,
+sonst Tesseract. Das Plugin macht es genauso.
+
 | Situation | Engine | Grund |
 |---|---|---|
+| Normalfall, auch zweispaltig | `auto` (= `paddle` fast) | im Stufe-1-Benchmark übernommen (#71), hält zwei Spalten in Lesereihenfolge |
 | Fließtext, Urteile, saubere Scans | `apple` | schnell, exzellente Umlaute |
 | Zweispaltiges Layout (Hemmer, Kaiser) | `tesseract` + `--split-columns` | Vision verliert die Spaltenstruktur |
 | Handschriftliche Notizen | `apple` | Vision liest Handschrift, Tesseract nicht |
@@ -173,7 +178,7 @@ einem `git pull`, ausdrücklich **kein paralleler Installationsweg**:
 
 ```bash
 ./install.sh                                # Stufe-1-Symlinks nach ~/bin + Prüfung
-VAULT_ROOT=~/JuraExamenVault plugin/install-plugin.sh --enable   # Plugin (Stufe 3)
+VAULT_ROOT=<vault> plugin/install-plugin.sh --enable   # Plugin (Stufe 3)
 ```
 
 - `install.sh` verlinkt `pdf-auto`, `pdf-combine`, `pdf-workflow`,
@@ -252,6 +257,18 @@ Stufe 2 (`pdf2md`, PDF → Markdown) und die Markdown-Begutachtung im Plugin
 sind archiviert: Der Git-Tag `pdf2md-archiv` hält den letzten Stand samt
 Historie (`git checkout pdf2md-archiv`); ihre Messungen stehen weiter in
 [bench/ERGEBNIS.md](bench/ERGEBNIS.md).
+
+Bekannte Grenzen:
+
+- Um 90° gedrehte Seiten werden nicht aufgerichtet
+  ([#152](https://github.com/Constmax/obsidian-ocr-pipeline/issues/152)).
+- Bei stark gewölbten Spalten können schräge Zeilen innerhalb einer Zeile die
+  Reihenfolge tauschen
+  ([#246](https://github.com/Constmax/obsidian-ocr-pipeline/issues/246)).
+- Der Kopie-Weg der CLIs mit Herunterrechnen kann eine Anmerkung mit
+  kaputtem Erscheinungsbild verlieren
+  ([#243](https://github.com/Constmax/obsidian-ocr-pipeline/issues/243)); das
+  Plugin schreibt nur die Textebene und rechnet nicht herunter.
 
 Offene Fehler, was noch nicht gebaut ist und die Reihenfolge stehen in den
 [GitHub-Issues](https://github.com/Constmax/obsidian-ocr-pipeline/issues); die

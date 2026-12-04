@@ -9,7 +9,7 @@
 		"dev": "node esbuild.config.mjs",
 		"build": "tsc --noEmit && node esbuild.config.mjs production",
 		"check": "tsc --noEmit",
-		"lint": "eslint .",
+		"lint": "eslint . --max-warnings 0",
 		"test": "node --test --experimental-strip-types test/*.test.ts"
 	},
 	"license": "MIT",

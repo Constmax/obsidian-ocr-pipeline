@@ -3,16 +3,23 @@ name: CI
 # Every job calls a Makefile target, so `make check` runs locally what CI runs
 # (Issue #107). Only toolchain installation lives here.
 on:
-  # push nur auf main: Feature-Branches laufen ueber ihren Pull Request.
-  # Unbeschraenktes 'push' wuerde bei jedem Branch mit offenem PR jeden Job
-  # doppelt starten (einmal fuer push, einmal fuer pull_request).
+  # push only on main: feature branches run through their pull request. An
+  # unrestricted `push` would start every job twice for a branch with an open PR.
   push:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+# A new push to the same branch or PR cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   plugin:
-    name: Plugin (check, lint, test, main.js-vergleich)
+    name: Plugin (check, lint, test, main.js matches src)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,18 +37,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: shellcheck installieren
-        # Feste Version statt apt: der Distributionsstand von ubuntu-latest
-        # wandert, und eine neue shellcheck-Generation bringt neue Default-
-        # Checks mit — sonst gehen unveraenderte Skripte ploetzlich rot.
+      - name: Install shellcheck
+        # A fixed release instead of apt: ubuntu-latest moves, and a new
+        # shellcheck generation brings new default checks that turn unchanged
+        # scripts red. The checksum guards the download.
         env:
           SHELLCHECK_VERSION: v0.11.0
+          SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
         run: |
-          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" \
-            | tar -xJf - -C /tmp
+          curl -fsSL -o /tmp/shellcheck.tar.xz \
+            "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "${SHELLCHECK_SHA256}  /tmp/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/shellcheck.tar.xz -C /tmp
           sudo install "/tmp/shellcheck-${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/shellcheck
           shellcheck --version
-      - name: Shell-Skripte pruefen
+      - name: Check the shell scripts
         run: make shellcheck
 
   python:
@@ -52,40 +62,41 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: pytest installieren
+      - name: Install pytest
         # pytest-xdist: test-py spreads the tests over the runner's cores.
         run: pip install pytest pytest-xdist
-      - name: pymupdf und pillow installieren
+      - name: Install pymupdf and pillow
         # test_downscale.py and test_mediabox.py build and read PDFs with
         # pymupdf; the Stage-1 tests draw page images with Pillow.
         run: pip install pymupdf pillow
-      - name: Ghostscript installieren
+      - name: Install Ghostscript
         # test_downscale.py runs the real gs_downscale (#201); without gs it skips.
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ghostscript
       - name: Stage 1 and benchmark entry points
         run: make test-py PYTHON=python
 
   ocrmypdf:
-    name: OCRmyPDF-Textlayer (gepinnt 17.8.0)
+    name: OCRmyPDF text layer (pinned 17.8.0)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Tesseract und Poppler installieren
-        # OCRmyPDF 17.8.0 verlangt tesseract auch dann, wenn ein Engine-Plugin
-        # die Erkennung uebernimmt; pdftotext liest den Textlayer so, wie ihn
-        # das Quality-Gate liest (-raw, Content-Stream-Reihenfolge).
+      - name: Install Tesseract and Poppler
+        # OCRmyPDF 17.8.0 needs tesseract even when an engine plugin does the
+        # recognition; pdftotext reads the text layer the way the quality gate
+        # reads it (-raw, content-stream order).
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr poppler-utils
-      - name: pytest und gepinntes ocrmypdf installieren
-        # Dieselbe Version wie in setup.sh: der Test ruft den fpdf2-Renderer
-        # direkt auf, und der ist keine oeffentliche API.
+      - name: Install pytest and the pinned ocrmypdf
+        # The same version as requirements/ocrmypdf.lock (test_ocrmypdf_pin.py
+        # checks it): the test calls the fpdf2 renderer directly, which is no
+        # public API.
         run: pip install pytest "ocrmypdf==17.8.0"
       - name: hOCR text-layer order and the PaddleOCR engine plugin
         # ocrmypdf_paddle imports ocrmypdf and therefore runs here, not in the
         # python job; recognition is replaced in its tests.
         env:
-          # Fehlende Voraussetzungen sind in diesem Job ein Fehler, kein Skip.
+          # Missing requirements are a failure in this job, not a skip.
           REQUIRE_OCRMYPDF: "1"
         run: make test-ocrmypdf OCRMYPDF_PYTHON=python

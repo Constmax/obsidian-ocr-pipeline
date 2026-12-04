@@ -197,7 +197,7 @@ uv python uninstall 3.12 && uv python install --force 3.12
 ## Plugin (Stage 3)
 
 ```bash
-VAULT_ROOT=~/JuraExamenVault plugin/install-plugin.sh --enable
+VAULT_ROOT=<vault> plugin/install-plugin.sh --enable
 ```
 
 - Copies `main.js`, `manifest.json`, and `styles.css` to
