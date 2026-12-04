@@ -154,7 +154,7 @@ sonst Tesseract. Das Plugin macht es genauso.
 |---|---|---|
 | Normalfall, auch zweispaltig | `auto` (= `paddle` fast) | im Stufe-1-Benchmark übernommen (#71), hält zwei Spalten in Lesereihenfolge |
 | Fließtext, Urteile, saubere Scans | `apple` | schnell, exzellente Umlaute |
-| Zweispaltiges Layout (Hemmer, Kaiser) | `tesseract` + `--split-columns` | Vision verliert die Spaltenstruktur |
+| Zweispaltig, ohne PaddleOCR (Hemmer, Kaiser) | `tesseract` + `--split-columns` | Vision allein verliert die Spaltenstruktur |
 | Handschriftliche Notizen | `apple` | Vision liest Handschrift, Tesseract nicht |
 | Tabellen mit Gitternetz | `tesseract` | PSM 1 erkennt Zellstruktur besser |
 
