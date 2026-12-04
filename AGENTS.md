@@ -89,6 +89,11 @@ the code:
 - `docs/scripts-detail.md`: flags of Stage 1
 - `docs/plugin.md`: the plugin's action, settings and smoke test
 - `docs/installation.md`: setup troubleshooting, which venv holds what
+- `CHANGELOG.md`: a line per user-visible change under the next version;
+  a release sets the version in `plugin/manifest.json`, `package.json`,
+  `package-lock.json` and `versions.json` (a plugin test keeps them equal),
+  then publishes a GitHub release on that tag, and `release.yml` attaches the
+  plugin files (README, section Release)
 - `docs/vault-integration.md`, `docs/log-und-git.md`,
   `skill/SKILL.md`: vault-side conventions for the Claude skill (the vault
   keeps its own, diverged copy under `.claude/skills/pdf-jura-workflow/`)
