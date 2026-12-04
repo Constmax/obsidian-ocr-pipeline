@@ -1,7 +1,15 @@
 // Settings tab: the OCR engine of "Add OCR text layer", where its copy goes,
 // and the installation check of reprocess-raw. Desktop only; mobile shows why.
 
-import { App, DropdownComponent, Platform, PluginSettingTab, Setting, SettingGroup } from "obsidian";
+import {
+	AbstractInputSuggest,
+	App,
+	DropdownComponent,
+	Platform,
+	PluginSettingTab,
+	Setting,
+	SettingGroup,
+} from "obsidian";
 import { INSTALL_DOCS_URL, findCli } from "./ocr-run.ts";
 import { checkEngineHere } from "./obsidian-host.ts";
 import type OcrTextLayerPlugin from "./main.ts";
@@ -13,6 +21,7 @@ import {
 	isOcrEngine,
 	isCopyLocation,
 	normalizeCopyFolder,
+	suggestCopyFolders,
 	type OcrEngine,
 	type CopyLocation,
 	type OcrSettings,
@@ -35,6 +44,32 @@ const LOCATION_LABELS: Record<CopyLocation, string> = {
 	beside: "Next to the original",
 	folder: "In the copy folder",
 };
+
+/** Suggests the vault's folders under the copy folder field as the user types. */
+class FolderSuggest extends AbstractInputSuggest<string> {
+	constructor(
+		app: App,
+		private inputEl: HTMLInputElement,
+	) {
+		super(app, inputEl);
+	}
+
+	protected getSuggestions(query: string): string[] {
+		const folders = this.app.vault.getAllFolders(false).map((folder) => folder.path);
+		return suggestCopyFolders(folders, query);
+	}
+
+	renderSuggestion(folder: string, el: HTMLElement): void {
+		el.setText(folder);
+	}
+
+	selectSuggestion(folder: string): void {
+		this.setValue(folder);
+		// The text field saves on "input", as if the user had typed the path.
+		this.inputEl.dispatchEvent(new Event("input"));
+		this.close();
+	}
+}
 
 export class SettingsTab extends PluginSettingTab {
 	constructor(
@@ -114,8 +149,12 @@ export class SettingsTab extends PluginSettingTab {
 		group.addSetting((setting) => {
 			setting
 				.setName("Copy folder")
-				.setDesc("Vault folder for the copies. Created on the first run if it does not exist.")
+				.setDesc(
+					"Vault folder for the copies. Type to pick an existing folder; a new one is " +
+						"created on the first run.",
+				)
 				.addText((t) => {
+					new FolderSuggest(this.app, t.inputEl);
 					t.setPlaceholder(DEFAULT_SETTINGS.copyFolder)
 						.setValue(this.plugin.settings.copyFolder)
 						.onChange(async (value) => {

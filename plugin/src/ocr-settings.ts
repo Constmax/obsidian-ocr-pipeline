@@ -78,3 +78,20 @@ export function parseOcrSettings(saved: unknown): OcrSettings {
 		copyFolder: normalizeCopyFolder(data.copyFolder) ?? DEFAULT_COPY_FOLDER,
 	};
 }
+
+/**
+ * Copy-folder suggestions for the settings field: the vault's visible folders
+ * whose path contains the typed text (case-insensitive, outer slashes
+ * ignored). Folders whose path starts with it come first; each group is sorted.
+ */
+export function suggestCopyFolders(folders: readonly string[], query: string): string[] {
+	const q = query.trim().replace(/^\/+|\/+$/g, "").toLowerCase();
+	const visible = folders.filter(
+		(path) => path.length > 0 && !path.split("/").some((segment) => segment.startsWith(".")),
+	);
+	const matches = visible.filter((path) => path.toLowerCase().includes(q));
+	const byPath = (a: string, b: string) => a.localeCompare(b);
+	const prefix = matches.filter((path) => path.toLowerCase().startsWith(q)).sort(byPath);
+	const rest = matches.filter((path) => !path.toLowerCase().startsWith(q)).sort(byPath);
+	return [...prefix, ...rest];
+}

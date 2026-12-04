@@ -7,6 +7,7 @@ import {
 	COPY_LOCATIONS,
 	isOcrEngine,
 	parseOcrSettings,
+	suggestCopyFolders,
 } from "../src/ocr-settings.ts";
 
 const OUTPUT_DEFAULTS = { copyLocation: "beside", copyFolder: "OCR copies" } as const;
@@ -73,4 +74,18 @@ test("PaddleOCR is a valid stored engine (issue #73)", () => {
 	assert.deepEqual([...OCR_ENGINES], ["auto", "apple", "tesseract", "paddle"]);
 	assert.equal(isOcrEngine("paddle"), true);
 	assert.equal(parseOcrSettings({ ocrEngine: "paddle" }).ocrEngine, "paddle");
+});
+
+test("folder suggestions: visible folders matching the typed text, prefix matches first", () => {
+	const folders = ["Scans", "Scans/OCR", "Jura/Scans", "Notes", ".trash", "Notes/.hidden", "Archiv/OCR copies"];
+	assert.deepEqual(suggestCopyFolders(folders, ""), [
+		"Archiv/OCR copies",
+		"Jura/Scans",
+		"Notes",
+		"Scans",
+		"Scans/OCR",
+	]);
+	assert.deepEqual(suggestCopyFolders(folders, "scan"), ["Scans", "Scans/OCR", "Jura/Scans"]);
+	assert.deepEqual(suggestCopyFolders(folders, " /ocr"), ["Archiv/OCR copies", "Scans/OCR"]);
+	assert.deepEqual(suggestCopyFolders(folders, "xyz"), []);
 });

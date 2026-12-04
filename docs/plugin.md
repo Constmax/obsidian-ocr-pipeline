@@ -87,7 +87,9 @@ One tab, desktop only; Obsidian on mobile shows a desktop-only notice instead.
   to the original (default) or In the copy folder. An unknown stored value
   falls back to Next to the original.
 - **Copy folder** (shown with In the copy folder): a vault path, default
-  `OCR copies`. Outer slashes, empty and `.` segments are dropped; an empty
+  `OCR copies`. While typing, the field suggests the vault's visible folders
+  whose path contains the text (path prefix matches first); a new path is
+  allowed too. Outer slashes, empty and `.` segments are dropped; an empty
   path, a backslash, a `..` segment or a hidden segment (`.name`, which
   Obsidian does not show) is not saved (on load it falls back to the default).
 - **Installation → Check installation:** names where `reprocess-raw` was found
@@ -131,5 +133,6 @@ Obsidian), `npm run build`.
 7. Right-click a scanned PDF → **Add OCR text layer to a copy** →
    `<name>-ocr.pdf` appears beside it with selectable text, the original is
    unchanged. Run it again → `<name>-ocr 2.pdf`.
-8. Settings → **Copy location** → In the copy folder, set a folder that does
-   not exist yet → the copy action creates it and puts the copy there.
+8. Settings → **Copy location** → In the copy folder → type part of an
+   existing folder name → the field suggests matching folders; pick one. Then
+   set a folder that does not exist yet → the copy action creates it and puts the copy there.
