@@ -351,7 +351,10 @@ def test_a_deep_grayscale_image_reaches_the_model_with_its_ink(tmp_path, mode):
     deep = gray.astype(numpy.uint16 if mode == "I;16" else
                        numpy.int32 if mode == "I" else numpy.float32) * 257
     source = tmp_path / "scan.tif"
-    Image.fromarray(deep, mode).save(source, dpi=(200, 200))
+    # The dtype picks the mode; Pillow 13 rejects an explicit mode argument.
+    image = Image.fromarray(deep)
+    assert image.mode == mode
+    image.save(source, dpi=(200, 200))
     seen = []
 
     def fake_ocr(image, max_tokens=None):
