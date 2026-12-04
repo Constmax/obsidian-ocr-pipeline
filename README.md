@@ -12,9 +12,8 @@ Das Plugin ist ein dünner Client: Die eigentliche Arbeit machen die
 Kommandozeilen-Werkzeuge in `bin/` (Stufe 1), die `setup.sh` auf dem Mac
 installiert. Architekturentscheidung: [docs/plugin-roadmap.md](docs/plugin-roadmap.md).
 
-> **Stand: Vorschau 0.5.0.** Zum Ausprobieren. 0.9.0 wird der
-> Release-Kandidat für einen kleinen Kreis, 1.0.0 folgt nach dessen
-> Rückmeldungen ([Tracking-Issue #234](https://github.com/Constmax/obsidian-ocr-pipeline/issues/234)).
+> **Stand: Release-Kandidat 0.9.0.** Zum Ausprobieren im kleinen Kreis;
+> 1.0.0 folgt nach den Rückmeldungen ([Tracking-Issue #234](https://github.com/Constmax/obsidian-ocr-pipeline/issues/234)).
 > Änderungen je Version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Voraussetzungen
@@ -32,7 +31,7 @@ Installation über einen Checkout **außerhalb des Vaults** und `setup.sh`.
 Das installiert Werkzeuge und Plugin aus demselben Stand:
 
 ```bash
-git clone --branch 0.5.0 https://github.com/Constmax/obsidian-ocr-pipeline.git ~/obsidian-ocr-pipeline
+git clone --branch 0.9.0 https://github.com/Constmax/obsidian-ocr-pipeline.git ~/obsidian-ocr-pipeline
 cd ~/obsidian-ocr-pipeline
 VAULT_ROOT=~/Pfad/zu/deinem/Vault ./setup.sh
 ```
