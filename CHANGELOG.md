@@ -17,7 +17,7 @@ small circle, 1.0.0 follows its feedback (tracking issue #234).
   the old ids. Hotkeys bound to the old commands must be set again.
 - One action, **Add OCR text layer** (file menu of a PDF; command palette:
   **Add text layer to PDF**): writes an invisible, searchable text
-  layer into the PDF in place. The original goes to the Obsidian trash first;
+  layer into the PDF in place. The replaced original goes to the system trash (or the vault's `.trash`);
   a PDF whose pages all have text already is refused.
 - Settings: the OCR engine, and an installation check that names a missing
   CLI and how to install it.
