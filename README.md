@@ -1,31 +1,91 @@
-# obsidian-ocr-pipeline
+# OCR Text Layer für Obsidian
 
 ![CI](https://github.com/Constmax/obsidian-ocr-pipeline/actions/workflows/ci.yml/badge.svg)
 
-OCR-Pipeline für gescannte juristische Skripte, Fälle und Klausuren — von der
-Ordnerfotografie bis zur durchsuchbaren Markdown-Seite im Obsidian-Vault.
+Macht gescannte PDFs im Obsidian-Vault durchsuchbar. Das Plugin **OCR Text
+Layer** legt eine unsichtbare Textebene direkt in das PDF: Pfad und Links
+bleiben gleich, Bilder und Markierungen unverändert, und die Obsidian-Suche
+findet danach den Text der Seiten. Gebaut für juristische Skripte, Fälle und
+Klausuren, auch zweispaltig.
 
-Entstanden als Werkzeugkasten innerhalb eines Jura-Vaults, hier herausgelöst,
-weil es Code ist und in ein Notizen-Repo nicht gehört. Die Bedienung läuft
-über ein **Obsidian-Plugin** (Stufe 3), das die installierten CLIs startet —
-Architekturentscheidung in [docs/plugin-roadmap.md](docs/plugin-roadmap.md).
+Das Plugin ist ein dünner Client: Die eigentliche Arbeit machen die
+Kommandozeilen-Werkzeuge in `bin/` (Stufe 1), die `setup.sh` auf dem Mac
+installiert. Architekturentscheidung: [docs/plugin-roadmap.md](docs/plugin-roadmap.md).
 
-## Three Stages
+> **Stand: Vorschau 0.5.0.** Zum Ausprobieren. 0.9.0 wird der
+> Release-Kandidat für einen kleinen Kreis, 1.0.0 folgt nach dessen
+> Rückmeldungen ([Tracking-Issue #234](https://github.com/Constmax/obsidian-ocr-pipeline/issues/234)).
+> Änderungen je Version: [CHANGELOG.md](CHANGELOG.md).
 
-| | Stage 1 — `bin/` | Stage 2 — `pdf2md/` | Stage 3 — `plugin/` |
-|---|---|---|---|
-| Output | searchable PDF (text layer) | Markdown | review inside the vault |
-| Engine | Tesseract / Apple Vision (via ocrmypdf); PaddleOCR opt-in, not yet wired in | PaddleOCR-VL 1.5 4bit via MLX | calls Stage 1 and 2 |
-| State | **stable, in daily use** | works, assembly layer is young | usable, in development |
-| Runtime | seconds to minutes per file | 15–60 s/page on M1 | — |
-| Platform | macOS + Linux (Apple engine macOS only) | Apple Silicon (MLX) | Obsidian desktop |
+## Voraussetzungen
 
-Stages 1 and 2 are independent. Stage 1 makes scans searchable and
-archivable, Stage 2 makes them **readable in Obsidian**. Stage 3 is a thin
-client: the plugin starts the installed CLIs and reads their output according
-to the contract in [docs/cli-contract.md](docs/cli-contract.md).
+- Mac mit Apple Silicon, macOS 13 oder neuer
+- Obsidian (Desktop) 1.11 oder neuer
 
-## Stufe 1 — PDF → durchsuchbares PDF
+## Installation
+
+Das Plugin braucht die Werkzeuge aus diesem Repo, deshalb läuft die
+Installation über einen Checkout **außerhalb des Vaults** und `setup.sh`.
+Das installiert Werkzeuge und Plugin aus demselben Stand:
+
+```bash
+git clone --branch 0.5.0 https://github.com/Constmax/obsidian-ocr-pipeline.git ~/obsidian-ocr-pipeline
+cd ~/obsidian-ocr-pipeline
+VAULT_ROOT=~/Pfad/zu/deinem/Vault ./setup.sh
+```
+
+Danach Obsidian neu laden (Cmd+R): **OCR Text Layer** ist installiert und
+aktiviert. Unter *Einstellungen → OCR Text Layer → Check installation* prüft
+das Plugin, ob alle Werkzeuge gefunden werden.
+
+`setup.sh` erledigt dabei: Hinweis auf die Xcode Command Line Tools, Homebrew
+(falls es fehlt), Systempakete per `brew bundle` ([Brewfile](Brewfile)), das
+ocrmypdf-venv mit Apple-Vision- und PaddleOCR-Engine, Verknüpfungen in `~/bin`
+samt PATH-Eintrag in `.zshrc` und das Plugin (kopiert, ohne Node). Das Skript
+ist idempotent: Man kann es jederzeit erneut ausführen.
+
+Ohne `VAULT_ROOT` nimmt `setup.sh` den Ordner über dem Checkout als Vault
+(alte Variante: Repo liegt im Vault). Hat der Ordner kein `.obsidian/`, wird
+nur Stufe 1 installiert.
+
+**Aktualisieren** auf eine neue Version:
+
+```bash
+cd ~/obsidian-ocr-pipeline
+git fetch --tags && git checkout <version>
+VAULT_ROOT=~/Pfad/zu/deinem/Vault ./setup.sh
+```
+
+**Nur das Plugin von GitHub:** Jedes
+[Release](https://github.com/Constmax/obsidian-ocr-pipeline/releases) hat
+`main.js`, `manifest.json`, `styles.css` und ein Zip mit dem Ordner
+`ocr-text-layer/`. Den Ordner nach `<Vault>/.obsidian/plugins/` kopieren
+genügt für ein Plugin-Update, solange die Werkzeuge schon installiert sind;
+für eine Erstinstallation braucht es trotzdem `setup.sh`.
+
+Wenn etwas schiefgeht: [docs/installation.md](docs/installation.md).
+
+## Benutzung
+
+Im Vault per Rechtsklick auf ein PDF **Add OCR text layer** wählen, oder in
+der Befehlspalette **OCR Text Layer: Add text layer to PDF**.
+
+- Der Fortschritt steht in einer Meldung und in der Statusleiste; **Cancel**
+  bricht ab, ohne die Datei zu verändern.
+- Das PDF wird erst nach allen Prüfungen in einem Schritt ersetzt. Das
+  ersetzte Original landet im Papierkorb, jeder Lauf lässt sich also
+  rückgängig machen.
+- Ein PDF, dessen Seiten alle schon Text haben, wird abgelehnt.
+- Hat eine Seite danach kaum Text (zum Beispiel eine Leerseite), bietet die
+  Meldung an, genau diese Seiten auszunehmen.
+
+In den Einstellungen wählt man die OCR-Engine. *Automatic* nimmt Apple Vision
+mit RapidOCR (Paddle fast), sobald das eingerichtet ist, sonst Apple Vision,
+sonst Tesseract. Alle Einzelheiten: [docs/plugin.md](docs/plugin.md).
+
+## Die Werkzeuge (Stufe 1)
+
+Auch ohne Obsidian nutzbar, im Terminal.
 
 Vier CLIs über einer gemeinsamen Bibliothek (`bin/pdf-lib.sh`):
 
@@ -60,94 +120,44 @@ Was die Pipeline über nacktes `ocrmypdf` hinaus tut:
 
 Warum das B5-Gate existiert: [docs/BUGREPORT-2026-07-06-split-merge.md](docs/BUGREPORT-2026-07-06-split-merge.md).
 
-## Stufe 2 — PDF → Markdown
-
-`pdf2md/pdf2md.py` rendert jede Seite, kachelt bei hoher Textdichte, schickt sie
-durch PaddleOCR-VL und baut die Zeilen anhand ihrer `<|LOC|>`-Bounding-Boxes zu
-Markdown zusammen. Seiten mit brauchbarem Textlayer werden verlustfrei
-übernommen statt neu gelesen; Diagrammseiten kommen als Bild plus Text in einem
-eingeklappten Callout.
-
-Eingabe ist ein PDF oder ein einzelnes Seitenbild (`.png`, `.jpg`, `.jpeg`,
-`.tif`, `.tiff`, `.bmp`): Bilder werden an der Eingabegrenze zu einer
-einseitigen PDF normalisiert, in voller Auflösung, sodass dahinter alles
-PDF-only bleibt. Ein Bild ist genau eine Seite — ein mehrseitiges TIFF wird
-abgelehnt statt halb verarbeitet. Details in `docs/scripts-detail.md`.
-
-Entgleist die Generierung — eine Wortfolge wiederholt sich, ein Zähler läuft
-davon, die Ausgabe bricht ab —, wird das erkannt, die Kachel feiner geschnitten
-neu gerechnet und die bessere Fassung genommen. Was sich nicht reparieren lässt,
-steht im Lauf-Protokoll; still verworfen wird nichts.
-
-Ergebnis der Engine-Auswahl, gemessen auf 6 repräsentativen Seiten:
-
-| | PaddlePaddle CPU | MLX ohne Kachelung | **MLX + Kachelung** |
-|---|---|---|---|
-| Sek./Seite, dichte Zweispalter | 9.226 | 111 (kollabiert) | **54–61** |
-| Peak-RSS | 5.679 MB | 1.138 MB | **1.138 MB** |
-| Hochrechnung 2.922 Seiten | ~312 Tage | unbrauchbar | **~30 h** |
-
-Genauigkeit, gemessen auf 40 Seiten quer durch den Bestand gegen den Textlayer
-derselben Seiten (`bench/bench_ocr.py`, gemessen gegen Commit `ddf69e9`):
-
-| | Wortgenauigkeit | Zitattreue | Reihenfolge |
-|---|---|---|---|
-| alle 40 Seiten (`ddf69e9`) | **98,2 %** | **92,0 %** | **98,1 %** |
-
-Vollständig mit Fehlerklassen, Vorher-Zahlen und Historie:
-[bench/ERGEBNIS.md](bench/ERGEBNIS.md).
-
-Zum Schluss läuft ein **Wörterbuchabgleich** über die OCR-Seiten (nicht über
-die exakten Textlayer-Seiten). Was kein Wörterbuch kennt, steht als `⌕`-Zeile
-im Protokoll und als `woerter-verdaechtig` im Frontmatter — der
-Begutachtungsdurchgang weiß damit, wonach er auf der Seite suchen soll.
-Ersetzt wird nur auf ausdrückliches Verlangen (`--dictionary-correct`)
-und nur, wenn genau eine Variante aus der Verwechslungstabelle im Wörterbuch
-steht; bei zwei Lesarten bleibt das Wort stehen. Zitate, Zahlen und
-Abkürzungen werden gar nicht erst geprüft. Gemessen an 202 Wörtern echter
-Gutachtenprosa: 0 Fehlalarme, 6 von 7 eingestreuten Lesefehlern gefunden.
-Einrichtung und Grenzen: [docs/scripts-detail.md](docs/scripts-detail.md).
-
-**Wichtig:** Der Abgleich findet Nicht-Wörter (`Besitzverschaiung`,
-`Leistuug`), keine morphologisch wohlgeformten Scheinwörter
-(`Verhaltungsakte`) und keine Wortauslassungen. Die Original-PDFs bleiben die
-Quelle; jede erzeugte `.md` trägt einen Rücksprung-Link im Frontmatter.
-
-## Stufe 3 — Begutachtung
-
-`plugin/` ist ein Obsidian-Plugin: eine dreispaltige Ansicht, die die erzeugte
-Markdown-Datei seitenweise neben das Original-PDF stellt — links die
-Vorschau-Liste, mittig die Originalseiten, rechts das Markdown, scrollgekoppelt,
-mit **Annehmen / Ablehnen** per Tastatur und Rückgängig. Der
-Begutachtungs-Durchgang, der heute aus zwei Fenstern nebeneinander besteht,
-bekommt damit eine Oberfläche. Aus dem Vault heraus startet das Plugin auch
-die Konvertierung (**OCR → Markdown**, PDF oder Seitenbild, mit Seitenauswahl)
-und die Stufe-1-Aktion **Add OCR text layer**, die die Textebene direkt ins
-PDF schreibt: Pfad und Links bleiben gleich, ersetzt wird erst nach allen
-Prüfungen und in einem Schritt. Bilder und Anmerkungen bleiben unverändert,
-das ersetzte Original landet im Papierkorb, und ein PDF, dessen Seiten alle
-schon Text haben, wird abgelehnt. Zweck und Bedienung:
-[docs/plugin.md](docs/plugin.md).
-
-## Neuer Laptop — Einmal-Setup
-
-Vier Schritte, dann ist alles einsatzbereit (Stufe 1 + 2 + 3, Plugin inklusive):
+### Beispiele
 
 ```bash
-gh auth login                          # einmalig, Zugriff aufs private Repo
-gh repo clone Constmax/obsidian-ocr-pipeline <vault>/obsidian-ocr-pipeline
-cd <vault>/obsidian-ocr-pipeline && ./setup.sh
-# Obsidian öffnen (Cmd+R) — Plugin ist automatisch aktiv
+# Ordner mit Scans batch-verarbeiten, Originale archivieren
+pdf-auto ~/scans --cleanup --engine tesseract
+
+# Zweispaltiges Skript sauber durch die Pipeline
+pdf-combine ~/scans/skript skript-arbeitsrecht --split-columns
+
+# Bestehende Datei neu verarbeiten, nur bei bestandenem Gate überschreiben
+reprocess-raw "raw/StR/Rep-Faelle/fall-01.pdf" --force-ocr --split-columns
 ```
 
-`setup.sh` installiert selbst: Xcode-CLT-Hinweis, Homebrew (falls fehlt),
-Systempakete per `brew bundle` (Brewfile), ocrmypdf-venv mit
-Apple-Vision-Plugin, `~/bin`-Verknüpfungen inkl. PATH (`.zshrc`), MLX-venv für
-Stufe 2 und das Plugin (Kopie, ohne Node) — und aktiviert es. Idempotent: nach
-`git pull` einfach erneut ausführen. Auf Intel-Macs ist Stufe 2 (MLX) offen;
-das Setup warnt dann nur.
+Komplette Flag-Referenz: [docs/scripts-detail.md](docs/scripts-detail.md).
 
-### Bausteine
+### OCR-Engine wählen
+
+| Situation | Engine | Grund |
+|---|---|---|
+| Fließtext, Urteile, saubere Scans | `apple` | schnell, exzellente Umlaute |
+| Zweispaltiges Layout (Hemmer, Kaiser) | `tesseract` + `--split-columns` | Vision verliert die Spaltenstruktur |
+| Handschriftliche Notizen | `apple` | Vision liest Handschrift, Tesseract nicht |
+| Tabellen mit Gitternetz | `tesseract` | PSM 1 erkennt Zellstruktur besser |
+
+### venvs
+
+Stufe 1 läuft im venv `~/.venvs/ocrmypdf` (Python 3.12, via uv). Diese Stelle
+benennt die Konvention; überschreibbar via `VENV_ROOT=<pfad> ./setup.sh`.
+`bin/pdf-lib.sh` und `bin/reprocess-raw.sh` leiten ihre Kandidaten-Pfade
+daraus ab. Ein altes `~/.venvs/mlxocr` (Stufe 2) wird nicht mehr gebraucht.
+
+## Entwicklung
+
+Das Plugin startet die Werkzeuge und liest ihre Ausgabe nach dem Vertrag in
+[docs/cli-contract.md](docs/cli-contract.md) (`contracts/`). Hinweise für
+Agenten und Mitwirkende: [AGENTS.md](AGENTS.md).
+
+### Installations-Bausteine
 
 Die Einzel-Skripte, die `setup.sh` intern zusammenruft — nützlich einzeln nach
 einem `git pull`, ausdrücklich **kein paralleler Installationsweg**:
@@ -163,7 +173,7 @@ VAULT_ROOT=~/JuraExamenVault plugin/install-plugin.sh --enable   # Plugin (Stufe
   `styles.css` nach `$VAULT_ROOT/.obsidian/plugins/<id>/` — die ID steht nur in
   `plugin/manifest.json` (ohne Build, kein Node nötig; `--build` baut aus `src/`
   auf der Dev-Maschine). `--enable` trägt das Plugin in
-  `community-plugins.json` ein und schaltet die alte ID `ocr-vorschau` ab.
+  `community-plugins.json` ein und schaltet die alten IDs `ocr-vorschau` und `ocr-preview` ab.
   Kopie ist Default (Symlinks verlieren in iCloud Dateien), `--symlink` bleibt
   als Dev-Opt-in.
 
@@ -174,118 +184,62 @@ Python-3.12-venv (`~/.venvs/ocrmypdf`, via uv). `poppler` (pdfinfo,
 pdftotext) gehört dagegen dazu. Troubleshooting:
 [docs/installation.md](docs/installation.md).
 
-### venvs
-
-Stufe 1 und 2 laufen in eigenen venvs unter `~/.venvs/` — `ocrmypdf`
-(Python 3.12, via uv) und `mlxocr` (Stufe 2). Diese Stelle benennt die
-Konvention; überschreibbar via `VENV_ROOT=<pfad> ./setup.sh`. Auch
-`bin/pdf2md`, `bin/pdf-lib.sh` und `bin/reprocess-raw.sh` leiten ihre
-Kandidaten-Pfade daraus ab.
-
-## Verwendung
-
-```bash
-# Ordner mit Scans batch-verarbeiten, Originale archivieren
-pdf-auto ~/scans --cleanup --engine tesseract
-
-# Zweispaltiges Skript sauber durch die Pipeline
-pdf-combine ~/scans/skript skript-arbeitsrecht --split-columns
-
-# Bestehende Datei neu verarbeiten, nur bei bestandenem Gate überschreiben
-reprocess-raw "raw/StR/Rep-Faelle/fall-01.pdf" --force-ocr --split-columns
-
-# PDF → Markdown
-pdf2md "raw/ZR/skript.pdf" --out _ocr-preview
-
-# PDF → Markdown, nur bestimmte Seiten
-pdf2md "raw/ZR/skript.pdf" --pages "1,3-5,8" --out _ocr-preview
-
-# Passende Seitenergebnisse werden automatisch wiederverwendet; Seite 12 neu rechnen
-pdf2md "raw/ZR/skript.pdf" --out _ocr-preview --refresh-cache 12
-```
-
-Komplette Flag-Referenz: [docs/scripts-detail.md](docs/scripts-detail.md).
-
-## OCR-Engine wählen (Stufe 1)
-
-| Situation | Engine | Grund |
-|---|---|---|
-| Fließtext, Urteile, saubere Scans | `apple` | schnell, exzellente Umlaute |
-| Zweispaltiges Layout (Hemmer, Kaiser) | `tesseract` + `--split-columns` | Vision verliert die Spaltenstruktur |
-| Handschriftliche Notizen | `apple` | Vision liest Handschrift, Tesseract nicht |
-| Tabellen mit Gitternetz | `tesseract` | PSM 1 erkennt Zellstruktur besser |
-
-## Repo-Aufbau
+### Repo-Aufbau
 
 ```
 bin/             Stufe 1 — pdf-lib.sh + 4 CLIs + column_tools.py
 ocrmypdf_paddle/ Stufe 1 — OCRmyPDF-Engine-Plugin mit PaddleOCR (RapidOCR),
                  von setup.sh über install-paddle.sh installiert
-pdf2md/          Stufe 2 — pdf2md.py (CLI) + conversion.py (Runner) + layout.py
-                 + ocr.py + assembly.py + dictionary.py + page_cache.py,
-                 Testsuite in pdf2md/test/
 plugin/          Stufe 3 — Obsidian-Plugin „OCR Text Layer“ (TypeScript)
-contracts/       CLI-Vertrag zwischen den Stufen und dem Plugin (docs/cli-contract.md)
-bench/           Benchmark-Harness und Messergebnisse
-docs/            Installation, Flag-Referenz, CLI-Vertrag, Vorschau-Format, Plugin-Ansicht,
+contracts/       CLI-Vertrag zwischen Stufe 1 und dem Plugin (docs/cli-contract.md)
+bench/           Stufe-1-Benchmarks (Lesereihenfolge, Textlayer) und Messergebnisse
+docs/            Installation, Flag-Referenz, CLI-Vertrag, Plugin,
                  Pläne (stage1-ui, paddle-textlayer), Vault-Integration des Skills
 skill/           Claude-Code-Skill (SKILL.md) zum Einbinden in einen Vault
 setup.sh         Einmal-Setup (Einstiegstür): Brewfile + venvs + Links + Plugin
+CHANGELOG.md     Änderungen je Version
 Brewfile         Systempakete für das Setup (brew bundle)
 Makefile         make check / make test-fast — dieselben Schritte wie die CI
 ```
 
 Die Benchmark-**Seitenbilder** liegen bewusst nicht im Repo: sie sind Scans aus
-urheberrechtlich geschütztem Kursmaterial und mit `bench/build_bench.py` aus dem
-eigenen Bestand reproduzierbar. Die unterstützten Befehle stehen in
-[bench/README.md](bench/README.md); die Seitenauswahl steht in
-[bench/BENCHMARK-SET.md](bench/BENCHMARK-SET.md).
+urheberrechtlich geschütztem Kursmaterial und werden über `VAULT_ROOT` aus dem
+eigenen Bestand gelesen. Die unterstützten Befehle stehen in
+[bench/README.md](bench/README.md).
 
-## CI
+### Tests und CI
 
-One command checks everything CI checks:
+Ein Befehl prüft alles, was die CI prüft:
 
 ```bash
 make check      # plugin (tsc, eslint, tests, build, main.js), shellcheck, pytest, OCRmyPDF tests
 make test-fast  # fast tests only (pytest -m "not slow" + plugin tests), a few seconds
 ```
 
-Every pull request and every push to `main` runs four jobs in
-`.github/workflows/ci.yml`; each calls one `make` target, and CI only installs
-the tools. Feature branches run through their PR — an unrestricted `push`
-would start every job twice.
+Jeder Pull Request und jeder Push auf `main` startet vier Jobs in
+`.github/workflows/ci.yml` (plugin, shell, python, ocrmypdf); jeder ruft ein
+`make`-Ziel auf. Wichtig für das Plugin: `plugin/main.js` ist eingecheckt und
+muss dem Build aus `src/` entsprechen, sonst wird die CI rot.
 
-- **plugin** (`make plugin`) — `npm ci`, tsc, eslint, tests, build and the
-  core check: `main.js` must be versioned *and* match the build from `src/`.
-  A PR that changes `src/` without rebuilding turns red, as does one that
-  removes `main.js` from version control.
-- **shell** (`make shellcheck`) — shellcheck (pinned version) over all
-  tracked shell scripts (`setup.sh`, `install.sh`, `bin/*.sh`, `bin/pdf2md`,
-  `plugin/install-plugin.sh`).
-- **python** (`make test-py`) — `pytest pdf2md/test bin/test`: Stage 2
-  without a model or vault material (seam deduplication, loops, page-block
-  assembly, dictionary, CLI contract) and Stage 1 with stubbed tools;
-  plus the import smoke test of the benchmark entry points.
-- **ocrmypdf** (`make test-ocrmypdf`) — with the pinned ocrmypdf 17.8.0: the
-  hOCR text-layer order and the PaddleOCR engine plugin
-  (`ocrmypdf_paddle/test`, without RapidOCR or models). Locally `make` uses
-  `~/.venvs/ocrmypdf` once pytest is installed there; otherwise these tests
-  are skipped.
+### Release
+
+1. Version in `plugin/manifest.json`, `plugin/package.json`,
+   `plugin/package-lock.json` und `plugin/versions.json` setzen (ein
+   Plugin-Test prüft, dass sie übereinstimmen) und den Eintrag in
+   [CHANGELOG.md](CHANGELOG.md) schreiben.
+2. Auf GitHub ein Release mit dem Tag `<version>` (ohne `v`) auf `main`
+   veröffentlichen, unter 1.0.0 als Pre-Release.
+3. `.github/workflows/release.yml` prüft Tag gegen Manifest, baut das Plugin
+   und hängt `main.js`, `manifest.json`, `styles.css` und das Zip an.
 
 ## Stand
 
-Stufe 1 läuft produktiv über ~1.500 Scanseiten. Stufe 2 ist entschieden und
-implementiert; die Markdown-Zusammenbau-Schicht ist die jüngste Komponente.
+Stufe 1 läuft produktiv über ~1.500 Scanseiten.
 
-Die Entgleisungen, die zuletzt 15 % der Seiten trafen und die Gesamtzahl auf
-93,3 % drückten, sind abgefangen: **98,2 % über alle 40 Benchmarkseiten** (gemessen gegen Commit `ddf69e9`), keine
-Seite unter dem Stand davor. Was bleibt, ist gewöhnliche OCR-Ungenauigkeit —
-und eine mehrspaltige Seite, deren Lesereihenfolge noch nicht sitzt.
-
-Nicht umgesetzt: der Bild-Fallback für Diagrammseiten (Issue #13). Die Erkennung
-(`is_diagram`) ist auf handgeprüften Seiten kalibriert, und ein Eingriff ohne
-eigene Messreihe würde nur gewonnene Diagrammseiten gegen verlorene Textseiten
-tauschen. Der Ausweg bleibt `--diagram-pages <nr>`.
+Stufe 2 (`pdf2md`, PDF → Markdown) und die Markdown-Begutachtung im Plugin
+sind archiviert: Der Git-Tag `pdf2md-archiv` hält den letzten Stand samt
+Historie (`git checkout pdf2md-archiv`); ihre Messungen stehen weiter in
+[bench/ERGEBNIS.md](bench/ERGEBNIS.md).
 
 Offene Fehler, was noch nicht gebaut ist und die Reihenfolge stehen in den
 [GitHub-Issues](https://github.com/Constmax/obsidian-ocr-pipeline/issues); die

@@ -1,8 +1,0 @@
-# Stufe 2 — PDF → Markdown (Apple Silicon)
-# Installation via ./setup.sh im Repo-Root (legt ~/.venvs/mlxocr an).
-mlx-vlm>=0.6.8
-pymupdf
-pikepdf
-pillow
-numpy
-pytest   # pdf2md/test (laueft ohne MLX und ohne Vault-Bestand)

@@ -5,8 +5,6 @@
 #   make check      everything CI runs: plugin, shellcheck, Python, OCRmyPDF;
 #                   one run per machine at a time (CHECK_LOCK)
 #   make test-fast  unit tests only (pytest -m "not slow" + plugin tests), a few seconds
-#   make check-cases [ISSUE=n] [PROMOTE=1]
-#                   replay the page cases of the vault (VAULT_ROOT); not part of check or CI
 
 PYTHON ?= python3
 VENV_ROOT ?= $(HOME)/.venvs
@@ -14,8 +12,6 @@ VENV_ROOT ?= $(HOME)/.venvs
 # setup.sh installs no pytest there, so the venv is used only if it has one.
 OCRMYPDF_VENV_PYTHON := $(VENV_ROOT)/ocrmypdf/bin/python
 OCRMYPDF_PYTHON ?= $(firstword $(shell "$(OCRMYPDF_VENV_PYTHON)" -c 'import pytest' 2>/dev/null && echo "$(OCRMYPDF_VENV_PYTHON)") $(PYTHON))
-# Page cases are replayed with Stage 2's own venv (pymupdf; no model is loaded).
-CASES_PYTHON ?= $(VENV_ROOT)/mlxocr/bin/python
 NPM ?= npm
 # Several sessions share this machine: concurrent `make check` runs queue on a
 # machine-wide lock instead of overloading it (and tripping test timeouts).
@@ -25,12 +21,12 @@ LOCK_CMD := $(if $(shell command -v lockf),lockf -k $(CHECK_LOCK),$(if $(shell c
 XDIST = $(if $(shell $(PYTHON) -c 'import xdist' 2>/dev/null && echo y),-n auto)
 
 # Tracked scripts only: an untracked Finder copy ("pdf-lib 2.sh") is not ours to lint.
-SHELL_SCRIPTS := setup.sh install.sh install-paddle.sh .claude/hooks/session-start.sh $(shell git ls-files 'bin/*.sh') bin/pdf2md plugin/install-plugin.sh
-PY_TESTS := pdf2md/test bin/test
-BENCH_TESTS := bench/test_entrypoints.py bench/test_reading_order.py bench/test_structure.py
+SHELL_SCRIPTS := setup.sh install.sh install-paddle.sh .claude/hooks/session-start.sh $(shell git ls-files 'bin/*.sh') plugin/install-plugin.sh
+PY_TESTS := bin/test
+BENCH_TESTS := bench/test_entrypoints.py bench/test_reading_order.py
 NODE_MODULES := plugin/node_modules/.package-lock.json
 
-.PHONY: check check-unlocked check-cases test-fast plugin lint-plugin test-plugin build-plugin shellcheck test-py test-ocrmypdf
+.PHONY: check check-unlocked test-fast plugin lint-plugin test-plugin build-plugin shellcheck test-py test-ocrmypdf
 
 check:
 	@$(if $(LOCK_CMD),echo "make check: waiting for $(CHECK_LOCK) if another run holds it",echo "!! neither lockf nor flock found: make check runs unlocked")
@@ -40,15 +36,6 @@ check-unlocked: plugin shellcheck test-py test-ocrmypdf
 
 test-fast: test-plugin
 	$(PYTHON) -m pytest $(PY_TESTS) -q -m "not slow"
-
-# Cases hold page text and stay in the vault, so this cannot run in CI. It
-# never skips: without a vault or a venv it stops and says what is missing.
-check-cases:
-	@test -n "$(VAULT_ROOT)" || \
-		{ echo "!! VAULT_ROOT is unset: page cases live in the vault (<preview folder>/.cases/). Run: make check-cases VAULT_ROOT=<vault>"; exit 1; }
-	@test -x "$(CASES_PYTHON)" || \
-		{ echo "!! $(CASES_PYTHON) not found: run ./setup.sh, or pass CASES_PYTHON=<python with pymupdf>"; exit 1; }
-	"$(CASES_PYTHON)" pdf2md/pdf2md.py case run "$(VAULT_ROOT)" $(if $(ISSUE),--issue $(ISSUE)) $(if $(PROMOTE),--promote)
 
 plugin: lint-plugin test-plugin build-plugin
 

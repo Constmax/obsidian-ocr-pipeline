@@ -36,8 +36,8 @@ reason to add another permanent dependency.
 
 This plan does not:
 
-- replace Stage 2 (`pdf2md.py`), which produces Markdown rather than a PDF text
-  layer;
+- replace Stage 2 (`pdf2md.py`, since archived at the git tag `pdf2md-archiv`),
+  which produced Markdown rather than a PDF text layer;
 - assume that recognition polygons solve reading order;
 - bundle PaddleOCR into the Obsidian plugin;
 - make PaddleOCR the automatic engine before the benchmark supports that
@@ -620,14 +620,14 @@ Stage-1 entry point accepts the same values, and `shellcheck -x -P bin` passes.
 
 ### 5. Benchmark the Stage-1 text layer
 
-`bench/bench_ocr.py` measures the Stage-2 Markdown path and is not the direct
-harness for this decision. Add a small Stage-1 adapter that extracts both
+The Stage-2 benchmark `bench/bench_ocr.py` (archived with pdf2md) measured the
+Markdown path and was not the direct harness for this decision. Add a small Stage-1 adapter that extracts both
 reference and result text with `pdftotext -raw` and evaluates per page.
 
 The reference must be ground truth, not incumbent output. The
-`<name>.baseline.txt` files listed in `bench/BENCHMARK-SET.md` are what the
+`<name>.baseline.txt` files of the former six-page benchmark set were what the
 Tesseract pipeline produced; scoring against them rewards similarity to
-Tesseract. Use the Stage-2 technique instead: rasterize born-digital pages,
+Tesseract. Use the technique of the Stage-2 benchmark instead: rasterize born-digital pages,
 run them through the Stage-1 path, and compare against their original text
 layer. That cohort has no scan noise, skew, or show-through, so the hard scan
 cohort (for example `03-durchschlag-handschrift`) is scored by hand against a
@@ -723,7 +723,7 @@ package as a constraint, so it can only add packages. In a clean venv
 
 Automated CI without PaddleOCR:
 
-- all existing `pdf2md/test` tests;
+- all existing `pdf2md/test` tests (until Stage 2 was archived);
 - pure tests under `ocrmypdf_paddle/test`;
 - the synthetic hOCR ordering/rendering fixture using the pinned OCRmyPDF
   version;

@@ -12,9 +12,8 @@ BIN_DIR="${BIN_DIR:-$HOME/bin}"
 mkdir -p "$BIN_DIR"
 
 echo "== Symlinks to $BIN_DIR"
-for name in pdf-auto pdf-combine pdf-workflow reprocess-raw pdf2md; do
+for name in pdf-auto pdf-combine pdf-workflow reprocess-raw; do
     src="$REPO/bin/$name.sh"
-    [ -f "$src" ] || src="$REPO/bin/$name"
     dst="$BIN_DIR/$name"
     [ -f "$src" ] || { echo "   !! missing: $src"; exit 1; }
     chmod +x "$src"
@@ -26,6 +25,13 @@ for name in pdf-auto pdf-combine pdf-workflow reprocess-raw pdf2md; do
         echo "   linked:           $name"
     fi
 done
+
+# Stage 2 (pdf2md) is archived at the git tag pdf2md-archiv: a link this
+# repository once set now points at a missing file.
+if [ -L "$BIN_DIR/pdf2md" ] && [ "$(readlink "$BIN_DIR/pdf2md")" = "$REPO/bin/pdf2md" ]; then
+    rm -f "$BIN_DIR/pdf2md"
+    echo "   removed:          pdf2md (archived, tag pdf2md-archiv)"
+fi
 
 echo
 echo "== Dependencies"
@@ -83,5 +89,5 @@ case ":$PATH:" in
 esac
 
 echo
-echo "Done. Stage 2 (PDF → Markdown) and the plugin are configured via ./setup.sh in repo root."
+echo "Done. The plugin is configured via ./setup.sh in repo root."
 

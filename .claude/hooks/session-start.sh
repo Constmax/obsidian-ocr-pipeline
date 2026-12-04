@@ -1,7 +1,7 @@
 #!/bin/bash
 # SessionStart hook for Claude Code on the web: installs the Linux toolchain
 # that `make check` needs, mirroring .github/workflows/ci.yml. The Apple-only
-# parts of setup.sh (brew, MLX, Apple Vision) are out of scope here.
+# parts of setup.sh (brew, Apple Vision) are out of scope here.
 # Idempotent: every step checks first, so a resumed session costs seconds.
 # Async: the session starts at once while this runs in the background; it is
 # finished when $VENV_ROOT/.session-start.done exists (log: .session-start.log).
@@ -64,7 +64,7 @@ if ! shellcheck --version 2>/dev/null | grep -q "version: ${SHELLCHECK_VERSION#v
 fi
 
 # Python 3.12 venvs via uv (as setup.sh does):
-#   dev      — pytest job: pytest pytest-xdist pyyaml pymupdf numpy pillow (+ pikepdf)
+#   dev      — pytest job: pytest pytest-xdist pymupdf pillow (+ pikepdf)
 #   ocrmypdf — pinned ocrmypdf + pytest; the Makefile picks it up by itself
 # Standalone installer: pip into system Python is refused under PEP 668.
 if ! command -v uv >/dev/null 2>&1; then
@@ -82,7 +82,7 @@ make_venv() {
   # A no-op in milliseconds once everything is installed.
   uv pip install -q --python "$py" "$@"
 }
-make_venv dev pytest pytest-xdist pyyaml pymupdf numpy pillow pikepdf
+make_venv dev pytest pytest-xdist pymupdf pillow pikepdf
 make_venv ocrmypdf pytest "ocrmypdf==$OCRMYPDF_VERSION"
 
 # Plugin: npm ci only when package-lock.json changed (same stamp the Makefile uses).

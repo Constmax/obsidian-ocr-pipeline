@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-time setup for a new laptop: installs everything required by the
-# obsidian-ocr-pipeline (Stage 1, 2, 3 + Plugin).
+# obsidian-ocr-pipeline (Stage 1 + plugin).
 # Idempotent — running multiple times is harmless (even after git pull).
 #
 # Usage:  ./setup.sh
@@ -11,7 +11,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VAULT_ROOT="${VAULT_ROOT:-$(dirname "$REPO")}"
 # venv convention: all pipeline venvs live under $VENV_ROOT (Default
-# ~/.venvs). This is the single canonical location — bin/pdf2md, bin/pdf-lib.sh
+# ~/.venvs). This is the single canonical location — bin/pdf-lib.sh
 # and bin/reprocess-raw.sh derive candidate paths from it.
 # Overridable: VENV_ROOT=<path> ./setup.sh
 export VENV_ROOT="${VENV_ROOT:-$HOME/.venvs}"
@@ -26,7 +26,7 @@ say "Preflight"
 [ "$(uname -s)" = "Darwin" ] || { echo "!! Only macOS is supported"; exit 1; }
 case "$(uname -m)" in
     arm64) ok "Apple Silicon ($(uname -m))" ;;
-    *) warn "Intel Mac detected — Stage 2 (MLX) will likely not work there (remains open)" ;;
+    *) warn "Intel Mac detected — Apple Vision and the Paddle fast mode need Apple Silicon" ;;
 esac
 
 if xcode-select -p >/dev/null 2>&1; then
@@ -141,8 +141,7 @@ export PATH="$HOME/bin:$PATH"
 ZEILEN
     echo "   added to ~/.zshrc (new terminal required; this run already uses it)"
 fi
-# Non-default VENV_ROOT must be in terminal profile, otherwise bin/pdf2md,
-# bin/pdf-lib.sh and bin/reprocess-raw.sh will not find the venv in next terminal
+# Non-default VENV_ROOT must be in terminal profile, otherwise bin/pdf-lib.sh and bin/reprocess-raw.sh will not find the venv in next terminal
 # (they would silently fall back to default $HOME/.venvs).
 if [ "$VENV_ROOT" != "$HOME/.venvs" ]; then
     if grep -qF "VENV_ROOT=\"$VENV_ROOT\"" "$HOME/.zshrc" 2>/dev/null; then
@@ -159,10 +158,8 @@ say "Stage 1 — CLI scripts"
 # (restore via ln -sfn).
 BACKUP="$REPO/.setup-bin-backup-$(date +%Y%m%d-%H%M%S).txt"
 FOUND=0
-for name in pdf-auto pdf-combine pdf-workflow reprocess-raw pdf2md; do
-    # pdf2md wrapper is named without .sh; Stage 1 CLIs with .sh.
-    src="$REPO/bin/$name"
-    [ "$name" = "pdf2md" ] || src="$src.sh"
+for name in pdf-auto pdf-combine pdf-workflow reprocess-raw; do
+    src="$REPO/bin/$name.sh"
     if [ -L "$HOME/bin/$name" ] && [ "$(readlink "$HOME/bin/$name")" != "$src" ]; then
         printf '%s -> %s\n' "$name" "$(readlink "$HOME/bin/$name")" >> "$BACKUP"
         FOUND=1
@@ -175,22 +172,7 @@ else
 fi
 bash "$REPO/install.sh"
 
-# ─────────────────────────────── ⑥ Stage-2-venv + pdf2md-Wrapper
-say "Stage 2 — MLX-venv (Status open, best-effort attempted)"
-MLX_OK=0
-if mkvenv "$VENV_ROOT/mlxocr" "$PY312"; then
-    if "$VENV_ROOT/mlxocr/bin/pip" install -q -U pip -r "$REPO/pdf2md/requirements.txt"; then
-        ln -sfn "$REPO/bin/pdf2md" "$HOME/bin/pdf2md"
-        MLX_OK=1
-        ok "mlx-vlm in $VENV_ROOT/mlxocr"
-    else
-        warn "mlx-vlm installation failed — Stage 2 without model, Stage 1 + plugin working"
-    fi
-else
-    warn "venv creation failed — Stage 2 skipped"
-fi
-
-# ─────────────────────────────────────────────── ⑦ Plugin (Stage 3)
+# ─────────────────────────────────────────────── ⑥ Plugin (Stage 3)
 say "Stage 3 — Plugin"
 if [ -d "$VAULT_ROOT/.obsidian" ]; then
     VAULT_ROOT="$VAULT_ROOT" bash "$REPO/plugin/install-plugin.sh" --enable
@@ -198,10 +180,10 @@ if [ -d "$VAULT_ROOT/.obsidian" ]; then
         warn "Obsidian is running — reload once (Cmd+R)"
     fi
 else
-    warn "'$VAULT_ROOT' has no .obsidian/ — plugin step skipped (Stage 1+2 installed)"
+    warn "'$VAULT_ROOT' has no .obsidian/ — plugin step skipped (Stage 1 installed)"
 fi
 
-# ─────────────────────────────────────────────── ⑧ Verification
+# ─────────────────────────────────────────────── ⑦ Verification
 say "Verification"
 FAIL=0
 WARN=0
@@ -213,17 +195,6 @@ for cmd in pdf-auto pdf-combine pdf-workflow reprocess-raw ocrmypdf qpdf gs img2
         FAIL=1
     fi
 done
-if [ "$MLX_OK" = 1 ]; then
-    if command -v pdf2md >/dev/null 2>&1; then
-        ok "pdf2md"
-    else
-        echo "   MISSING pdf2md"
-        FAIL=1
-    fi
-else
-    warn "pdf2md missing (Stage 2 open)"
-    WARN=1
-fi
 if ocrmypdf --plugin ocrmypdf_appleocr --help >/dev/null 2>&1; then
     ok "Apple Vision plugin"
 else
@@ -242,12 +213,6 @@ else
     warn "PaddleOCR not ready (optional; bash $REPO/install-paddle.sh)"
     WARN=1
 fi
-if [ "$MLX_OK" = 1 ] && "$VENV_ROOT/mlxocr/bin/python" -c "import mlx_vlm" 2>/dev/null; then
-    ok "mlx-vlm importable"
-else
-    warn "mlx-vlm not importable (Stage 2 open)"
-    WARN=1
-fi
 if [ -d "$VAULT_ROOT/.obsidian" ]; then
     # The plugin id comes from plugin/manifest.json (Issue #104).
     PLUGIN_ID="$(bash "$REPO/plugin/install-plugin.sh" --print-id)"
@@ -258,7 +223,7 @@ if [ -d "$VAULT_ROOT/.obsidian" ]; then
         FAIL=1
     fi
 else
-    warn "no .obsidian/ — plugin step skipped (Stage 1+2 installed)"
+    warn "no .obsidian/ — plugin step skipped (Stage 1 installed)"
     WARN=1
 fi
 
