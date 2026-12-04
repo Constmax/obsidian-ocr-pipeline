@@ -4,19 +4,47 @@ import { test } from "node:test";
 import {
 	DEFAULT_OCR_SETTINGS,
 	OCR_ENGINES,
+	COPY_LOCATIONS,
 	isOcrEngine,
 	parseOcrSettings,
 } from "../src/ocr-settings.ts";
 
-test("defaults: automatic engine", () => {
-	assert.deepEqual(DEFAULT_OCR_SETTINGS, { ocrEngine: "auto" });
+const OUTPUT_DEFAULTS = { copyLocation: "beside", copyFolder: "OCR copies" } as const;
+
+test("defaults: automatic engine, a copy goes next to the original", () => {
+	assert.deepEqual(DEFAULT_OCR_SETTINGS, { ocrEngine: "auto", ...OUTPUT_DEFAULTS });
 });
 
 test("saved values survive a reload through data.json", () => {
 	for (const ocrEngine of OCR_ENGINES) {
 		const saved = { ocrEngine };
 		const reloaded = JSON.parse(JSON.stringify(saved)) as unknown;
-		assert.deepEqual(parseOcrSettings(reloaded), { ocrEngine });
+		assert.deepEqual(parseOcrSettings(reloaded), { ocrEngine, ...OUTPUT_DEFAULTS });
+	}
+	for (const copyLocation of COPY_LOCATIONS) {
+		const saved = { ocrEngine: "apple", copyLocation, copyFolder: "Scans/OCR" };
+		const reloaded = JSON.parse(JSON.stringify(saved)) as unknown;
+		assert.deepEqual(parseOcrSettings(reloaded), saved);
+	}
+});
+
+test("a copy goes beside the original or into the copy folder", () => {
+	assert.deepEqual([...COPY_LOCATIONS], ["beside", "folder"]);
+});
+
+test("an invalid copy location falls back to next to the original", () => {
+	for (const copyLocation of ["replace", "", 1, null, ["folder"]]) {
+		assert.equal(parseOcrSettings({ copyLocation }).copyLocation, "beside", JSON.stringify(copyLocation));
+	}
+});
+
+test("the copy folder is a vault path without outer slashes; an unusable one gets the default", () => {
+	const folder = (copyFolder: unknown) => parseOcrSettings({ copyFolder }).copyFolder;
+	assert.equal(folder("  /Scans//OCR/ "), "Scans/OCR");
+	assert.equal(folder("OCR-Kopien"), "OCR-Kopien");
+	assert.equal(folder("./Scans/./OCR"), "Scans/OCR");
+	for (const bad of ["", "  ", "/", ".", "../outside", "a/../b", "a/..", ".ocr", "a/.hidden", "a\\b", 3, null]) {
+		assert.equal(folder(bad), "OCR copies", JSON.stringify(bad));
 	}
 });
 
@@ -28,21 +56,21 @@ test("no saved data, or data without an engine, gets the defaults", () => {
 
 test("an invalid engine falls back to the default", () => {
 	for (const ocrEngine of ["easyocr", "Paddle", "", 3, null, ["apple"], {}]) {
-		assert.deepEqual(parseOcrSettings({ ocrEngine }), { ocrEngine: "auto" }, JSON.stringify(ocrEngine));
+		assert.equal(parseOcrSettings({ ocrEngine }).ocrEngine, "auto", JSON.stringify(ocrEngine));
 	}
 });
 
-test("only the OCR field is returned; settings removed in #180 drop out", () => {
+test("only the OCR fields are returned; settings removed in #180 drop out", () => {
 	assert.deepEqual(
 		Object.keys(
 			parseOcrSettings({ ocrEngine: "apple", splitColumns: true, maxDpi: 300 }),
 		),
-		["ocrEngine"],
+		["ocrEngine", "copyLocation", "copyFolder"],
 	);
 });
 
 test("PaddleOCR is a valid stored engine (issue #73)", () => {
 	assert.deepEqual([...OCR_ENGINES], ["auto", "apple", "tesseract", "paddle"]);
 	assert.equal(isOcrEngine("paddle"), true);
-	assert.deepEqual(parseOcrSettings({ ocrEngine: "paddle" }), { ocrEngine: "paddle" });
+	assert.equal(parseOcrSettings({ ocrEngine: "paddle" }).ocrEngine, "paddle");
 });

@@ -1,8 +1,10 @@
 # Obsidian plugin: OCR Text Layer
 
-The plugin offers one action, **Add OCR text layer**: it adds an invisible,
-searchable text layer to a scanned PDF in the vault, in place. Plugin id
-`ocr-text-layer`, name "OCR Text Layer"; the code is in `plugin/`.
+The plugin offers two actions: **Add OCR text layer** adds an invisible,
+searchable text layer to a scanned PDF in the vault, in place, and **Add OCR
+text layer to a copy** does the same to a new copy and leaves the original
+unchanged. Plugin id `ocr-text-layer`, name "OCR Text Layer"; the code is in
+`plugin/`.
 
 Until #260 the plugin was "OCR Preview" (id `ocr-preview`) with a three-column
 review view for Stage-2 previews. That view left with pdf2md (archived under
@@ -15,9 +17,12 @@ view.
 
 ## The action
 
-- **PDF file menu:** "Add OCR text layer" on every PDF.
+- **PDF file menu:** "Add OCR text layer" and "Add OCR text layer to a copy"
+  on every PDF.
 - **Command palette:** "OCR Text Layer: Add text layer to PDF" (command id
-  `add-text-layer`) asks for a PDF from the vault, then runs the same action.
+  `add-text-layer`) and "OCR Text Layer: Add text layer to a copy of a PDF"
+  (`add-text-layer-to-copy`) ask for a PDF from the vault, then run the same
+  action.
 
 Only PDFs are offered: `reprocess-raw` takes PDF input only (#100). One run at
 a time; a second request shows a notice instead.
@@ -38,6 +43,17 @@ success notice says so. If neither works, the notice names the path where the
 original stays. Afterwards the empty run folder is removed. Without a run
 folder the action does not start.
 
+**Add OCR text layer to a copy** runs `reprocess-raw <pdf> --output <copy>
+--text-only` instead. The copy
+gets the same treatment as in-place (text layer only, a PDF whose pages all
+have text is refused, the B5 gate), but the original is never written and
+nothing goes to the trash. The copy is `<name>-ocr.pdf`, next to the original
+or in the copy folder (setting **Copy location**); when that name is taken, the next free one
+(`<name>-ocr 2.pdf`, …), so an existing file is never overwritten. The copy
+folder is created when it is missing; if that fails, the action does not
+start. On failure or cancellation no copy is written. The success notice names
+the copy.
+
 **Progress:** a persistent notice with **Hide** and **Cancel** follows the run,
 and the status bar (bottom right) shows it too until the run ends. The run has
 no page count. **Hide** (or a click on the notice) only removes the notice; a
@@ -48,7 +64,9 @@ group, so OCRmyPDF and its children end too.
 **Page exemptions:** when the B5 gate reports pages with fewer than 50
 characters, the notice offers **Run with page exemptions…**. The dialog shows
 the short pages, prefilled with this run's exemptions plus the new pages, and
-reruns with `--allow-pages <list>` only after the user confirms. Every page not
+reruns with `--allow-pages <list>` only after the user confirms. The rerun
+is the same action as the first run: it replaces the original or makes a
+copy. Every page not
 in the list is still checked. There is no way to skip the check for the whole
 document.
 
@@ -65,6 +83,13 @@ One tab, desktop only; Obsidian on mobile shows a desktop-only notice instead.
   then Apple Vision, then Tesseract (#198). `parseOcrSettings()` in
   `src/ocr-settings.ts` validates it on load: data from before this setting and
   an engine this version does not know fall back to Automatic.
+- **Copy location:** where *Add OCR text layer to a copy* saves the copy: Next
+  to the original (default) or In the copy folder. An unknown stored value
+  falls back to Next to the original.
+- **Copy folder** (shown with In the copy folder): a vault path, default
+  `OCR copies`. Outer slashes, empty and `.` segments are dropped; an empty
+  path, a backslash, a `..` segment or a hidden segment (`.name`, which
+  Obsidian does not show) is not saved (on load it falls back to the default).
 - **Installation → Check installation:** names where `reprocess-raw` was found
   (`~/bin`, `/usr/local/bin`, then `PATH`) and runs `reprocess-raw
   --check-engine` for the chosen engine on the button.
@@ -103,3 +128,8 @@ Obsidian), `npm run build`.
    that already has text everywhere → the run is refused and the PDF is
    unchanged.
 6. Start a run and **Cancel** → the notice says the PDF is unchanged.
+7. Right-click a scanned PDF → **Add OCR text layer to a copy** →
+   `<name>-ocr.pdf` appears beside it with selectable text, the original is
+   unchanged. Run it again → `<name>-ocr 2.pdf`.
+8. Settings → **Copy location** → In the copy folder, set a folder that does
+   not exist yet → the copy action creates it and puts the copy there.

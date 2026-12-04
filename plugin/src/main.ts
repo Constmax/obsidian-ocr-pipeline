@@ -1,6 +1,7 @@
-// Plugin entry point: the "Add OCR text layer" command, its PDF file-menu
-// entry, the progress status-bar item and the settings tab. The run itself is
-// delegated to the OcrRunController.
+// Plugin entry point: the "Add OCR text layer" and "Add OCR text layer to a
+// copy" commands, their PDF file-menu entries, the progress status-bar item
+// and the settings tab. The run itself is delegated to the
+// OcrRunController.
 
 import { App, Menu, Plugin, SuggestModal, TAbstractFile, TFile } from "obsidian";
 
@@ -8,7 +9,7 @@ import { Settings, SettingsTab, DEFAULT_SETTINGS } from "./settings.ts";
 import { parseOcrSettings } from "./ocr-settings.ts";
 import { OcrRunController } from "./ocr-run.ts";
 import { createOcrRunHost, createTextLayerHost } from "./obsidian-host.ts";
-import { runAddTextLayer, type TextLayerHost } from "./text-layer.ts";
+import { runAddTextLayer, type TextLayerHost, type TextLayerTarget } from "./text-layer.ts";
 
 export default class OcrTextLayerPlugin extends Plugin {
 	settings: Settings = { ...DEFAULT_SETTINGS };
@@ -27,7 +28,13 @@ export default class OcrTextLayerPlugin extends Plugin {
 		this.addCommand({
 			id: "add-text-layer",
 			name: "Add text layer to PDF",
-			callback: () => this.selectPdfForTextLayer(),
+			callback: () => this.selectPdfForTextLayer("original"),
+		});
+
+		this.addCommand({
+			id: "add-text-layer-to-copy",
+			name: "Add text layer to a copy of a PDF",
+			callback: () => this.selectPdfForTextLayer("copy"),
 		});
 
 		this.registerEvent(
@@ -53,24 +60,27 @@ export default class OcrTextLayerPlugin extends Plugin {
 		await this.saveData(this.settings);
 	}
 
-	/** Adds the text layer to this PDF itself. */
-	addTextLayer(file: TFile): void {
+	/** Adds the text layer to this PDF itself, or to a new copy of it. */
+	addTextLayer(file: TFile, target: TextLayerTarget = "original"): void {
 		void runAddTextLayer(
 			{ path: file.path, basename: file.basename },
 			this.ocr,
 			this.textLayerHost,
+			target,
 		);
 	}
 
-	private selectPdfForTextLayer(): void {
+	private selectPdfForTextLayer(target: TextLayerTarget): void {
 		if (!this.ocr.ensureIdle()) return;
 		// `reprocess-raw` takes PDF input only (Issue #100).
 		const modal = new PdfSelectModal(
 			this.app,
 			this.app.vault.getFiles().filter((f) => f.extension === "pdf"),
 		);
-		modal.setPlaceholder("Search PDF for an OCR text layer…");
-		modal.onSelection = (file) => this.addTextLayer(file);
+		modal.setPlaceholder(
+			target === "copy" ? "Search PDF for an OCR copy…" : "Search PDF for an OCR text layer…",
+		);
+		modal.onSelection = (file) => this.addTextLayer(file, target);
 		modal.open();
 	}
 
@@ -81,6 +91,12 @@ export default class OcrTextLayerPlugin extends Plugin {
 				.setTitle("Add OCR text layer")
 				.setIcon("scan-text")
 				.onClick(() => this.addTextLayer(file)),
+		);
+		menu.addItem((i) =>
+			i
+				.setTitle("Add OCR text layer to a copy")
+				.setIcon("copy-plus")
+				.onClick(() => this.addTextLayer(file, "copy")),
 		);
 	}
 }

@@ -88,6 +88,17 @@ const OCR_REQUEST: TextLayerRequest = {
 
 const child = { pid: 42 } as unknown as ChildProcess;
 
+test("runOcr: a copy request passes its output path and no keepOriginal", async () => {
+	const { ocrCalls, controller } = setup();
+	const running = controller.runOcr({ source: PDF, engine: "apple", output: "raw/case-01-ocr.pdf" });
+
+	const call = ocrCalls[0]!;
+	assert.equal(call.options.output, "raw/case-01-ocr.pdf");
+	assert.equal("keepOriginal" in call.options, false);
+	call.finish(result());
+	await running;
+});
+
 test("cancel and dispose without a running OCR run do nothing", () => {
 	const { host, groupAborted, controller } = setup();
 	controller.cancel();

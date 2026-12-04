@@ -1,5 +1,5 @@
 // Obsidian side of the OcrRunController and the "Add OCR text layer" action:
-// Notices, the progress status-bar item, vault paths and the trash.
+// Notices, the progress status-bar item, vault paths, the copy folder and the trash.
 
 import { FileSystemAdapter, Notice, Platform, normalizePath, type App } from "obsidian";
 
@@ -73,6 +73,22 @@ export function createTextLayerHost(app: App, settings: () => Settings): TextLay
 				if (files.length === 0 && folders.length === 0) await app.vault.adapter.rmdir(folder, true);
 			} catch {
 				// An empty hidden folder left behind is harmless.
+			}
+		},
+		async pathExists(path) {
+			return app.vault.adapter.exists(normalizePath(path));
+		},
+		async ensureFolder(folder) {
+			const path = normalizePath(folder);
+			try {
+				if (await app.vault.adapter.exists(path)) {
+					return (await app.vault.adapter.stat(path))?.type === "folder";
+				}
+				// Creates missing parents too.
+				await app.vault.createFolder(path);
+				return true;
+			} catch {
+				return false;
 			}
 		},
 		offerExemptions(offer) {

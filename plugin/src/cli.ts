@@ -1,4 +1,5 @@
-// Child processes of the plugin: `reprocess-raw --in-place` runs in its own
+// Child processes of the plugin: `reprocess-raw --in-place` (or `--output` for
+// a copy) runs in its own
 // process group, so cancellation reaches OCRmyPDF and every other descendant;
 // `reprocess-raw --check-engine` checks an engine.
 
@@ -28,6 +29,9 @@ export interface TextLayerOptions {
 	engine?: OcrEngine;
 	/** `--keep-original`: the replaced PDF stays at this path. */
 	keepOriginal?: string;
+	/** `--output <path> --text-only`: the result goes to this new file and the
+	 *  source is never written; `keepOriginal` does not apply. */
+	output?: string;
 	/** Pages exempt from the B5 gate, e.g. "1,5-7". */
 	allowPages?: string;
 	onChild?: (child: ChildProcess) => void;
@@ -298,7 +302,8 @@ export async function checkEngine(
 }
 
 /**
- * `reprocess-raw <source> --in-place [options]` with
+ * `reprocess-raw <source> --in-place [options]`, or
+ * `reprocess-raw <source> --output <copy> --text-only [options]` for a copy, with
  * `cwd` as working directory, in a new process group (`detached: true`) so
  * terminateProcessGroup reaches every descendant. No timeout in the first
  * release: OCR time grows with page count, and the user can cancel.
@@ -310,9 +315,14 @@ export function addTextLayer(
 	spawnFn: SpawnFunction = spawn,
 	options: TextLayerOptions = {},
 ): Promise<TextLayerResult> {
-	const args = [source, "--in-place"];
+	const args =
+		options.output !== undefined
+			? [source, "--output", options.output, "--text-only"]
+			: [source, "--in-place"];
 	if (options.engine !== undefined) args.push(...engineArgs(options.engine));
-	if (options.keepOriginal !== undefined) args.push("--keep-original", options.keepOriginal);
+	if (options.output === undefined && options.keepOriginal !== undefined) {
+		args.push("--keep-original", options.keepOriginal);
+	}
 	if (options.allowPages && options.allowPages.length > 0) {
 		args.push("--allow-pages", options.allowPages);
 	}

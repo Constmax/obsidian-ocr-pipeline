@@ -364,6 +364,60 @@ def test_output_allow_pages_exempts_only_listed_pages(sb):
     _assert_clean(sb, ["casebook.pdf", "casebook-ocr.pdf"])
 
 
+# ── --output --text-only (the plugin's copy modes) ────────────────────────
+
+def test_output_text_only_publishes_a_text_layer_copy(sb):
+    result = _run(sb, "--output", sb.dest, "--text-only", "--engine", "tesseract")
+
+    assert result.returncode == 0, result.output
+    assert sb.dest.read_text() == sb.result.read_text()
+    _assert_clean(sb, ["casebook.pdf", "casebook-ocr.pdf"])
+    calls = sb.log.read_text().splitlines()
+    assert len(calls) == 1 and calls[0].endswith(" casebook_reprocessed --min-average-chars 1 --engine tesseract --text-only")
+
+
+def test_output_text_only_refuses_a_pdf_whose_pages_all_have_text(sb):
+    sb.source.write_text(_fake_pdf([LONG, "a", LONG]))
+    sb.source_bytes = sb.source.read_bytes()
+    sb.source_mtime = sb.source.stat().st_mtime_ns
+
+    result = _run(sb, "--output", sb.dest, "--text-only")
+
+    assert result.returncode != 0
+    assert "❌ Every page already has a text layer, nothing to add:" in result.output, result.output
+    assert not sb.log.exists()
+    _assert_clean(sb, ["casebook.pdf"])
+
+
+@pytest.mark.parametrize("flags", [
+    ["--split-columns"], ["--split-columns-all"], ["--keep-split"], ["--force-ocr"], ["--dpi", "300"],
+])
+def test_output_text_only_rejects_flags_that_rewrite_pages(sb, flags):
+    result = _run(sb, "--output", sb.dest, "--text-only", *flags)
+
+    assert result.returncode != 0
+    assert f"--text-only adds only a text layer: {flags[0]} is not allowed" in result.output, result.output
+    assert not sb.log.exists()
+    _assert_clean(sb, ["casebook.pdf"])
+
+
+def test_text_only_needs_output_or_in_place(sb):
+    result = _run(sb, "--text-only")
+
+    assert result.returncode != 0
+    assert "--text-only needs --output or --in-place" in result.output, result.output
+    assert not sb.log.exists()
+    _assert_clean(sb, ["casebook.pdf"])
+
+
+def test_in_place_with_text_only_passes_it_once(sb):
+    result = _run(sb, "--in-place", "--text-only")
+
+    assert result.returncode == 0, result.output
+    calls = sb.log.read_text().splitlines()
+    assert len(calls) == 1 and calls[0].count("--text-only") == 1, calls
+
+
 # ── Legacy in-place mode ───────────────────────────────────────────────────
 
 def test_in_place_mode_is_unchanged(sb):

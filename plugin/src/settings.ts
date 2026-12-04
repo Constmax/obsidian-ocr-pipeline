@@ -1,5 +1,5 @@
-// Settings tab: the OCR engine of "Add OCR text layer" and the installation
-// check of reprocess-raw. Desktop only; mobile shows why.
+// Settings tab: the OCR engine of "Add OCR text layer", where its copy goes,
+// and the installation check of reprocess-raw. Desktop only; mobile shows why.
 
 import { App, DropdownComponent, Platform, PluginSettingTab, Setting, SettingGroup } from "obsidian";
 import { INSTALL_DOCS_URL, findCli } from "./ocr-run.ts";
@@ -9,8 +9,12 @@ import {
 	DEFAULT_OCR_SETTINGS,
 	DESKTOP_ONLY_MESSAGE,
 	OCR_ENGINES,
+	COPY_LOCATIONS,
 	isOcrEngine,
+	isCopyLocation,
+	normalizeCopyFolder,
 	type OcrEngine,
+	type CopyLocation,
 	type OcrSettings,
 } from "./ocr-settings.ts";
 
@@ -24,6 +28,12 @@ const ENGINE_LABELS: Record<OcrEngine, string> = {
 	apple: "Apple Vision",
 	tesseract: "Tesseract",
 	paddle: "Apple Vision + RapidOCR (Paddle fast)",
+};
+
+/** One label per copy location; the Record type rejects extra locations. */
+const LOCATION_LABELS: Record<CopyLocation, string> = {
+	beside: "Next to the original",
+	folder: "In the copy folder",
 };
 
 export class SettingsTab extends PluginSettingTab {
@@ -78,6 +88,43 @@ export class SettingsTab extends PluginSettingTab {
 						await this.plugin.saveSettings();
 					});
 					void this.offerPaddle(d, engineSetting);
+				});
+		});
+
+		group.addSetting((setting) => {
+			setting
+				.setName("Copy location")
+				.setDesc(
+					"Where \"Add OCR text layer to a copy\" saves <name>-ocr.pdf. The original " +
+						"stays unchanged, and an existing file is never overwritten.",
+				)
+				.addDropdown((d) => {
+					for (const location of COPY_LOCATIONS) d.addOption(location, LOCATION_LABELS[location]);
+					d.setValue(this.plugin.settings.copyLocation).onChange(async (value) => {
+						if (!isCopyLocation(value)) return;
+						this.plugin.settings.copyLocation = value;
+						await this.plugin.saveSettings();
+						// Shows or hides the copy folder setting.
+						this.display();
+					});
+				});
+		});
+
+		if (this.plugin.settings.copyLocation !== "folder") return;
+		group.addSetting((setting) => {
+			setting
+				.setName("Copy folder")
+				.setDesc("Vault folder for the copies. Created on the first run if it does not exist.")
+				.addText((t) => {
+					t.setPlaceholder(DEFAULT_SETTINGS.copyFolder)
+						.setValue(this.plugin.settings.copyFolder)
+						.onChange(async (value) => {
+							// An empty or invalid path keeps the last valid folder.
+							const folder = normalizeCopyFolder(value);
+							if (folder === null) return;
+							this.plugin.settings.copyFolder = folder;
+							await this.plugin.saveSettings();
+						});
 				});
 		});
 	}

@@ -19,6 +19,12 @@ safeguards: the replaced file goes to the trash, in-place adds only a text
 layer, and a PDF whose pages all have text is refused. Sections 1 and 3 below
 describe the original copy design.
 
+**Copy action (2026-12):** the user asked for the copy back, as a second
+action beside the in-place one. **Add OCR text layer to a copy** runs
+`reprocess-raw --output <copy> --text-only` (same text-layer-only treatment
+as in-place); the setting **Copy location** puts the copy next to the
+original or in a copy folder.
+
 ## Goal
 
 Let a user create a searchable PDF from Obsidian without risking the source

@@ -1,4 +1,5 @@
-// Run lifecycle of "Add OCR text layer" (`reprocess-raw --in-place`): one run
+// Run lifecycle of "Add OCR text layer" (`reprocess-raw --in-place`, or
+// `--output` for a copy): one run
 // at a time, child ownership and cancellation, progress messages and result
 // classification. Free of Obsidian imports so it runs under `node --test`; the
 // plugin supplies a OcrRunHost.
@@ -55,14 +56,23 @@ export interface ControllerDependencies {
 }
 
 /** One run; paths are vault-relative. */
-export interface TextLayerRequest {
+export type TextLayerRequest = {
 	source: PdfSource;
 	engine: OcrEngine;
-	/** `--keep-original`: where the CLI leaves the replaced PDF for the trash. */
-	keepOriginal: string;
 	/** Pages exempt from the B5 gate, e.g. "1,5-7". */
 	allowPages?: string;
-}
+} & (
+	| {
+			/** `--keep-original`: where the CLI leaves the replaced PDF for the trash. */
+			keepOriginal: string;
+			output?: never;
+	  }
+	| {
+			/** `--output`: the new copy; the source is never written. */
+			output: string;
+			keepOriginal?: never;
+	  }
+);
 
 export type FailureKind = "killed" | "signal" | "start-error" | "not-found" | "exit-code";
 
@@ -170,7 +180,7 @@ export class OcrRunController {
 
 	/**
 	 * Adds a text layer to the source PDF itself with
-	 * `reprocess-raw --in-place`. Progress is indeterminate. Cancellation and
+	 * `reprocess-raw --in-place`, or to a new copy with `--output`. Progress is indeterminate. Cancellation and
 	 * failures are reported here, except a B5 failure with short pages: that one
 	 * and success are left to the caller, which offers page exemptions or
 	 * reports success. Resolves with the CLI result, or null if nothing ran.
@@ -197,7 +207,9 @@ export class OcrRunController {
 				undefined,
 				{
 					engine: request.engine,
-					keepOriginal: request.keepOriginal,
+					...(request.output !== undefined
+						? { output: request.output }
+						: { keepOriginal: request.keepOriginal }),
 					...(request.allowPages && request.allowPages.length > 0
 						? { allowPages: request.allowPages }
 						: {}),
