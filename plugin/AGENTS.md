@@ -3,7 +3,7 @@
 Stage 3: the Obsidian plugin "OCR Text Layer" (TypeScript, esbuild, no
 React). One action, **Add OCR text layer**, as a thin client: it spawns
 `reprocess-raw` and reads what `contracts/` pins (`docs/plugin-roadmap.md`).
-Action, settings and smoke test: `docs/review-view.md`.
+Action, settings and smoke test: `docs/plugin.md`.
 
 ## Build and ship
 
@@ -21,8 +21,8 @@ Action, settings and smoke test: `docs/review-view.md`.
   Tests import `src/` modules directly with `.ts` extensions
   (`allowImportingTsExtensions`).
 - Keep logic in modules without Obsidian imports (like `ocr-settings.ts`,
-  `text-layer.ts`, `conversion-controller.ts`) so it runs under `node --test`.
+  `text-layer.ts`, `ocr-run.ts`) so it runs under `node --test`.
   Code touching Notices, modals or the settings tab is verified by the smoke
-  test in `docs/review-view.md`, and the PR says which steps you ran there.
+  test in `docs/plugin.md`, and the PR says which steps you ran there.
 - ESLint uses `eslint-plugin-obsidianmd`. The `sentence-case` rule covers all
   of `src/`; `no-console` allows `error` and `warn`.

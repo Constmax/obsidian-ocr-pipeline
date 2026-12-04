@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from "child_process";
 import { homedir } from "os";
 import { join } from "path";
 
-export interface ConversionResult {
+export interface CliResult {
 	/** Exit code of child process; `null` means not terminated via code (start error, signal, timeout). */
 	code: number | null;
 	/** Signal if process ended due to signal. */
@@ -157,7 +157,7 @@ function runProcess(
 	spawnOptions: object,
 	spawnFn: SpawnFunction,
 	options: RunOptions,
-): Promise<ConversionResult> {
+): Promise<CliResult> {
 	return new Promise((resolve) => {
 		let child: ChildProcess;
 		try {
@@ -202,7 +202,7 @@ function runProcess(
 			armIdleTimer();
 			stderrBuf.write(String(chunk));
 		});
-		const done = (result: ConversionResult) => {
+		const done = (result: CliResult) => {
 			finished = true;
 			safeClearTimeout(timer);
 			resolve(result);
@@ -335,7 +335,7 @@ export function addTextLayer(
 }
 
 /** A run's result with the pages the B5 gate reported as too short. */
-export interface TextLayerResult extends ConversionResult {
+export interface TextLayerResult extends CliResult {
 	/** Ascending page numbers; empty unless the B5 gate failed. */
 	shortPages: number[];
 }

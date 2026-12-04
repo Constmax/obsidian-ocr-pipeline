@@ -11,9 +11,9 @@ import {
 	addTextLayer,
 	stage1Path,
 	terminateProcessGroup,
-	type ConversionResult,
+	type CliResult,
 	type SpawnFunction,
-} from "../src/conversion.ts";
+} from "../src/cli.ts";
 
 class FakeChild extends EventEmitter {
 	stdout = Object.assign(new EventEmitter(), { setEncoding: () => {} });
@@ -95,7 +95,7 @@ test("error on start (child emits 'error') gives null code", async () => {
 });
 
 test("spawnFn throws synchronously: null code, message in stderrLast", async () => {
-	const result: ConversionResult = await addTextLayer(
+	const result: CliResult = await addTextLayer(
 		"raw/x.pdf",
 		"/Users/test/bin/reprocess-raw",
 		"/vault",

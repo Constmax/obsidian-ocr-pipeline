@@ -1,4 +1,4 @@
-# Safe Stage-1 OCR from the Obsidian review view
+# Safe Stage-1 OCR from the Obsidian plugin
 
 _Since #260 the plugin ("OCR Text Layer") offers only the OCR text layer action; the review view and every pdf2md path were removed with pdf2md._
 
@@ -7,7 +7,7 @@ settings, #66 action and entry points, #67 page exemptions); since #180 the
 action writes into the source with `reprocess-raw --in-place`. Kept as the design
 record: the steps below describe the intent, and the *Implemented in* notes
 say where the code landed. Current behavior is documented in
-[`review-view.md`](review-view.md) and [`scripts-detail.md`](scripts-detail.md).
+[`plugin.md`](plugin.md) and [`scripts-detail.md`](scripts-detail.md).
 PaddleOCR in the engine setting (#73): implemented, fast mode only, offered
 where `reprocess-raw --check-engine` passes; #71 decides whether it stays.
 

@@ -30,8 +30,8 @@ export default defineConfig([
 		},
 	},
 	{
-		// Child process conversion runs under Node.js / spawn where window timers do not exist.
-		files: ["src/conversion.ts"],
+		// The CLI module runs under Node.js / spawn where window timers do not exist.
+		files: ["src/cli.ts"],
 		rules: {
 			"obsidianmd/prefer-window-timers": "off",
 		},

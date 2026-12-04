@@ -3,22 +3,22 @@ import { test } from "node:test";
 import type { ChildProcess } from "node:child_process";
 
 import {
-	ConversionController,
+	OcrRunController,
 	classifyOcrFailure,
 	resolveCli,
 	findCli,
 	INSTALL_DOCS_URL,
-	type ConversionHost,
+	type OcrRunHost,
 	type PdfSource,
 	type ProgressDisplay,
 	type TextLayerFunction,
 	type TextLayerRequest,
-} from "../src/conversion-controller.ts";
-import type { ConversionResult, TextLayerOptions } from "../src/conversion.ts";
+} from "../src/ocr-run.ts";
+import type { CliResult, TextLayerOptions } from "../src/cli.ts";
 
 const PDF: PdfSource = { path: "raw/case-01.pdf", basename: "case-01" };
 
-class FakeHost implements ConversionHost {
+class FakeHost implements OcrRunHost {
 	notices: string[] = [];
 	progress: string[] = [];
 	hidden = 0;
@@ -45,7 +45,7 @@ class FakeHost implements ConversionHost {
 	}
 }
 
-function result(overrides: Partial<ConversionResult> = {}): ConversionResult {
+function result(overrides: Partial<CliResult> = {}): CliResult {
 	return { code: 0, signal: null, timeout: false, stdoutLast: [], stderrLast: [], ...overrides };
 }
 
@@ -54,7 +54,7 @@ interface OcrCall {
 	spawnFn: unknown;
 	options: TextLayerOptions;
 	/** Missing shortPages default to none. */
-	finish: (result: ConversionResult & { shortPages?: number[] }) => void;
+	finish: (result: CliResult & { shortPages?: number[] }) => void;
 }
 
 function setup(host = new FakeHost()) {
@@ -69,7 +69,7 @@ function setup(host = new FakeHost()) {
 				finish: (r) => resolve({ shortPages: [], ...r }),
 			});
 		});
-	const controller = new ConversionController(host, {
+	const controller = new OcrRunController(host, {
 		addTextLayer,
 		abortGroup: (child) => {
 			groupAborted.push(child);
@@ -227,7 +227,7 @@ test("runOcr: refused while another run is active, and without file-system acces
 
 test("runOcr: a rejected call is reported and the controller is idle again", async () => {
 	const host = new FakeHost();
-	const controller = new ConversionController(host, {
+	const controller = new OcrRunController(host, {
 		addTextLayer: () => Promise.reject(new Error("boom")),
 		resolveReprocessRaw: () => "/home/test/bin/reprocess-raw",
 	});
@@ -239,7 +239,7 @@ test("runOcr: a rejected call is reported and the controller is idle again", asy
 });
 
 test("classifyOcrFailure maps signals, start errors, ENOENT, and exit codes", () => {
-	const cases: Array<[Partial<ConversionResult>, string, string]> = [
+	const cases: Array<[Partial<CliResult>, string, string]> = [
 		[{ code: null, signal: "SIGKILL" }, "killed", "OCR Text Layer: Failed (force terminated (SIGKILL))."],
 		[{ code: null, signal: "SIGTERM" }, "signal", "OCR Text Layer: Failed (terminated (Signal SIGTERM))."],
 		[{ code: null, stderrLast: ["Error: spawn EACCES"] }, "start-error", "OCR Text Layer: Failed (Start error) — Error: spawn EACCES."],

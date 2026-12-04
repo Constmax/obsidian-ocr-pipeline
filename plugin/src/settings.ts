@@ -2,8 +2,8 @@
 // check of reprocess-raw. Desktop only; mobile shows why.
 
 import { App, DropdownComponent, Platform, PluginSettingTab, Setting, SettingGroup } from "obsidian";
-import { INSTALL_DOCS_URL, findCli } from "./conversion-controller.ts";
-import { checkEngineHere } from "./conversion-host.ts";
+import { INSTALL_DOCS_URL, findCli } from "./ocr-run.ts";
+import { checkEngineHere } from "./obsidian-host.ts";
 import type OcrTextLayerPlugin from "./main.ts";
 import {
 	DEFAULT_OCR_SETTINGS,

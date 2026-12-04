@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { type PdfSource, type TextLayerRequest } from "../src/conversion-controller.ts";
-import type { TextLayerResult } from "../src/conversion.ts";
+import { type PdfSource, type TextLayerRequest } from "../src/ocr-run.ts";
+import type { TextLayerResult } from "../src/cli.ts";
 import { DESKTOP_ONLY_MESSAGE, type OcrEngine, type OcrSettings } from "../src/ocr-settings.ts";
 import {
 	mergePageLists,
@@ -198,7 +198,7 @@ test("failure without short pages, cancellation, or a refused run offers and rep
 	}
 });
 
-test("a running conversion refuses before any engine check", async () => {
+test("a running OCR run refuses before any engine check", async () => {
 	const host = new FakeHost();
 	host.ocr = { ocrEngine: "paddle" };
 	const controller = new FakeController();

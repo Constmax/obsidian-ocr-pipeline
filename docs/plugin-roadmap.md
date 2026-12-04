@@ -15,7 +15,7 @@ both went stale within weeks and were removed.
 A user places a scanned PDF (or a page image) into the vault, right-clicks
 "OCR → Markdown", and gets a readable `.md` in the preview folder — with a
 backlink to the source. No terminal, no venv, no flags. Details of the views
-and commands: [review-view.md](review-view.md).
+and commands: [plugin.md](plugin.md).
 
 - **Convert:** file menu on a PDF or image and the command **Convert PDF and
   open in OCR comparison** spawn `pdf2md`, with optional page selection,

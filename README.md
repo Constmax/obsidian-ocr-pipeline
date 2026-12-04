@@ -127,7 +127,7 @@ PDF schreibt: Pfad und Links bleiben gleich, ersetzt wird erst nach allen
 Prüfungen und in einem Schritt. Bilder und Anmerkungen bleiben unverändert,
 das ersetzte Original landet im Papierkorb, und ein PDF, dessen Seiten alle
 schon Text haben, wird abgelehnt. Zweck und Bedienung:
-[docs/review-view.md](docs/review-view.md).
+[docs/plugin.md](docs/plugin.md).
 
 ## Neuer Laptop — Einmal-Setup
 

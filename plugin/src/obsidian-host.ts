@@ -1,12 +1,12 @@
-// Obsidian side of the ConversionController and the "Add OCR text layer" action:
+// Obsidian side of the OcrRunController and the "Add OCR text layer" action:
 // Notices, the progress status-bar item, vault paths and the trash.
 
 import { FileSystemAdapter, Notice, Platform, normalizePath, type App } from "obsidian";
 
 import { homedir } from "os";
 
-import { resolveCli, type ConversionHost } from "./conversion-controller.ts";
-import { checkEngine } from "./conversion.ts";
+import { resolveCli, type OcrRunHost } from "./ocr-run.ts";
+import { checkEngine } from "./cli.ts";
 import { ExemptionModal } from "./exemption-modal.ts";
 import type { TextLayerHost } from "./text-layer.ts";
 import { ProgressPresenter, type ProgressNotice, type ProgressSurfaces } from "./progress-display.ts";
@@ -137,7 +137,7 @@ function openProgressNotice(message: string, onCancel: (() => void) | null): Pro
  * `progressStatus` is the plugin's status-bar item: it shows the running
  * OCR run and brings its notice back on click.
  */
-export function createConversionHost(app: App, progressStatus: HTMLElement): ConversionHost {
+export function createOcrRunHost(app: App, progressStatus: HTMLElement): OcrRunHost {
 	let current: ProgressPresenter | null = null;
 	progressStatus.addEventListener("click", () => current?.reopen());
 	const surfaces: ProgressSurfaces = {

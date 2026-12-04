@@ -1,4 +1,4 @@
-# Obsidian plugin: OCR Text Layer (Stage 3)
+# Obsidian plugin: OCR Text Layer
 
 The plugin offers one action, **Add OCR text layer**: it adds an invisible,
 searchable text layer to a scanned PDF in the vault, in place. Plugin id

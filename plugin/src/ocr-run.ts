@@ -1,7 +1,7 @@
 // Run lifecycle of "Add OCR text layer" (`reprocess-raw --in-place`): one run
 // at a time, child ownership and cancellation, progress messages and result
 // classification. Free of Obsidian imports so it runs under `node --test`; the
-// plugin supplies a ConversionHost.
+// plugin supplies a OcrRunHost.
 
 import { existsSync } from "fs";
 import { homedir } from "os";
@@ -11,12 +11,12 @@ import type { ChildProcess } from "child_process";
 import {
 	addTextLayer,
 	terminateProcessGroup,
-	type ConversionResult,
+	type CliResult,
 	type OcrEngine,
 	type TextLayerOptions,
 	type TextLayerResult,
 	type SpawnFunction,
-} from "./conversion.ts";
+} from "./cli.ts";
 
 export interface PdfSource {
 	path: string;
@@ -30,7 +30,7 @@ export interface ProgressDisplay {
 }
 
 /** Everything the controller needs from Obsidian. */
-export interface ConversionHost {
+export interface OcrRunHost {
 	/** Shows a transient message. */
 	notify(message: string): void;
 	/** Shows a persistent progress message with a cancel control. */
@@ -109,7 +109,7 @@ export function resolveCli(
  * user-facing message. The script reports its reason on a line starting with
  * ❌; that line wins over the last output line ("No file written: …").
  */
-export function classifyOcrFailure(result: ConversionResult): FailureDescription {
+export function classifyOcrFailure(result: CliResult): FailureDescription {
 	const lines = [...result.stdoutLast, ...result.stderrLast];
 	const reason = [...lines].reverse().find((line) => line.startsWith("❌"));
 	const last = result.stderrLast[result.stderrLast.length - 1] ?? result.stdoutLast[result.stdoutLast.length - 1];
@@ -136,8 +136,8 @@ export function classifyOcrFailure(result: ConversionResult): FailureDescription
 	return { kind, message: `OCR Text Layer: Failed (${codeText})${extra}.` };
 }
 
-export class ConversionController {
-	private readonly host: ConversionHost;
+export class OcrRunController {
+	private readonly host: OcrRunHost;
 	private readonly addTextLayer: TextLayerFunction;
 	private readonly abortGroup: (child: ChildProcess) => void;
 	private readonly resolveReprocessRaw: () => string;
@@ -148,7 +148,7 @@ export class ConversionController {
 	private cancelRequested = false;
 	private currentName = "";
 
-	constructor(host: ConversionHost, dependencies: ControllerDependencies = {}) {
+	constructor(host: OcrRunHost, dependencies: ControllerDependencies = {}) {
 		this.host = host;
 		this.addTextLayer = dependencies.addTextLayer ?? addTextLayer;
 		this.abortGroup =

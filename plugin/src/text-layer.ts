@@ -1,6 +1,6 @@
 // "Add OCR text layer": the plugin's one action, behind the PDF file menu and
 // the command. Runs `reprocess-raw --in-place` through
-// the ConversionController with the saved OCR settings, so the PDF keeps its
+// the OcrRunController with the saved OCR settings, so the PDF keeps its
 // path and every link to it (#180). The CLI replaces the file only after all
 // checks passed, in one rename; on failure or cancellation it stays as it was.
 // The replaced file is kept (`--keep-original`) and moved to the trash, so
@@ -10,7 +10,7 @@
 // confirms. Free of Obsidian imports so it runs under `node --test`; the
 // plugin supplies a TextLayerHost.
 
-import { type ConversionController, type PdfSource } from "./conversion-controller.ts";
+import { type OcrRunController, type PdfSource } from "./ocr-run.ts";
 import { DESKTOP_ONLY_MESSAGE, type OcrEngine, type OcrSettings } from "./ocr-settings.ts";
 
 /** A failed B5 gate, offered to the user as "Run with page exemptions…". */
@@ -109,7 +109,7 @@ async function usableEngine(engine: OcrEngine, host: TextLayerHost): Promise<Ocr
  */
 export async function runAddTextLayer(
 	source: PdfSource,
-	controller: Pick<ConversionController, "ensureIdle" | "runOcr">,
+	controller: Pick<OcrRunController, "ensureIdle" | "runOcr">,
 	host: TextLayerHost,
 	allowPages?: string,
 ): Promise<void> {
@@ -136,7 +136,7 @@ export async function runAddTextLayer(
 
 async function run(
 	source: PdfSource,
-	controller: Pick<ConversionController, "ensureIdle" | "runOcr">,
+	controller: Pick<OcrRunController, "ensureIdle" | "runOcr">,
 	host: TextLayerHost,
 	engine: OcrEngine,
 	keepOriginal: string,

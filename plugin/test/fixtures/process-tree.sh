@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stands in for reprocess-raw in the process-tree test of conversion.test.ts.
+# Stands in for reprocess-raw in the process-tree test of cli.test.ts.
 # $1 is a file that receives the PID of every descendant, one per line. One
 # subtree ignores SIGTERM, like a worker that keeps running after the script
 # itself stopped, so cancellation has to escalate to SIGKILL.

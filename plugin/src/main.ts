@@ -1,18 +1,18 @@
 // Plugin entry point: the "Add OCR text layer" command, its PDF file-menu
 // entry, the progress status-bar item and the settings tab. The run itself is
-// delegated to the ConversionController.
+// delegated to the OcrRunController.
 
 import { App, Menu, Plugin, SuggestModal, TAbstractFile, TFile } from "obsidian";
 
 import { Settings, SettingsTab, DEFAULT_SETTINGS } from "./settings.ts";
 import { parseOcrSettings } from "./ocr-settings.ts";
-import { ConversionController } from "./conversion-controller.ts";
-import { createConversionHost, createTextLayerHost } from "./conversion-host.ts";
+import { OcrRunController } from "./ocr-run.ts";
+import { createOcrRunHost, createTextLayerHost } from "./obsidian-host.ts";
 import { runAddTextLayer, type TextLayerHost } from "./text-layer.ts";
 
 export default class OcrTextLayerPlugin extends Plugin {
 	settings: Settings = { ...DEFAULT_SETTINGS };
-	conversion!: ConversionController;
+	ocr!: OcrRunController;
 	private textLayerHost!: TextLayerHost;
 
 	async onload(): Promise<void> {
@@ -20,7 +20,7 @@ export default class OcrTextLayerPlugin extends Plugin {
 		progressStatus.addClass("mod-clickable");
 		progressStatus.setAttribute("aria-label", "Show OCR progress");
 		progressStatus.hide();
-		this.conversion = new ConversionController(createConversionHost(this.app, progressStatus));
+		this.ocr = new OcrRunController(createOcrRunHost(this.app, progressStatus));
 		this.textLayerHost = createTextLayerHost(this.app, () => this.settings);
 		await this.loadSettings();
 
@@ -40,7 +40,7 @@ export default class OcrTextLayerPlugin extends Plugin {
 	}
 
 	onunload(): void {
-		this.conversion?.dispose();
+		this.ocr?.dispose();
 	}
 
 	async loadSettings(): Promise<void> {
@@ -57,13 +57,13 @@ export default class OcrTextLayerPlugin extends Plugin {
 	addTextLayer(file: TFile): void {
 		void runAddTextLayer(
 			{ path: file.path, basename: file.basename },
-			this.conversion,
+			this.ocr,
 			this.textLayerHost,
 		);
 	}
 
 	private selectPdfForTextLayer(): void {
-		if (!this.conversion.ensureIdle()) return;
+		if (!this.ocr.ensureIdle()) return;
 		// `reprocess-raw` takes PDF input only (Issue #100).
 		const modal = new PdfSelectModal(
 			this.app,

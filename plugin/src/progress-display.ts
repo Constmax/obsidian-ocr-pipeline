@@ -1,10 +1,10 @@
 // Progress display of a running OCR run (Issue #26): a persistent notice
 // the user can hide without ending the run, and a status-bar item that shows
 // the same progress for the whole run and brings the notice back on click.
-// Free of Obsidian imports so it runs under `node --test`; conversion-host.ts
+// Free of Obsidian imports so it runs under `node --test`; obsidian-host.ts
 // supplies the Notice and the status-bar element.
 
-import type { ProgressDisplay } from "./conversion-controller.ts";
+import type { ProgressDisplay } from "./ocr-run.ts";
 
 export interface ProgressNotice {
 	setMessage(message: string): void;

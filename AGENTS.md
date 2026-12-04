@@ -94,7 +94,7 @@ the code:
 
 - `docs/scripts-detail.md`: flags of Stages 1 and 2
 - `docs/preview-format.md`: normative preview format
-- `docs/review-view.md`: the plugin's action, settings and smoke test
+- `docs/plugin.md`: the plugin's action, settings and smoke test
 - `docs/installation.md`: setup troubleshooting, which venv holds what
 - `docs/ocr-preview.md`, `docs/vault-integration.md`, `docs/log-und-git.md`,
   `skill/SKILL.md`: vault-side conventions for the Claude skill (the vault

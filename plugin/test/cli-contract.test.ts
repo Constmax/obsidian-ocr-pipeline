@@ -12,10 +12,10 @@ import { readFileSync } from "node:fs";
 import {
 	SHORT_PAGE_LINE,
 	checkEngine,
-	type ConversionResult,
+	type CliResult,
 	type SpawnFunction,
-} from "../src/conversion.ts";
-import { classifyOcrFailure } from "../src/conversion-controller.ts";
+} from "../src/cli.ts";
+import { classifyOcrFailure } from "../src/ocr-run.ts";
 
 interface Contract {
 	exitCodes: Record<string, number>;
@@ -34,7 +34,7 @@ const contract = JSON.parse(
 	readFileSync(new URL("../../contracts/cli-contract.json", import.meta.url), "utf8"),
 ) as Contract;
 
-function result(overrides: Partial<ConversionResult>): ConversionResult {
+function result(overrides: Partial<CliResult>): CliResult {
 	return { code: 0, signal: null, timeout: false, stdoutLast: [], stderrLast: [], ...overrides };
 }
 

@@ -162,7 +162,7 @@ VAULT_ROOT=~/JuraExamenVault plugin/install-plugin.sh --enable
   the earlier ids `ocr-vorschau` and `ocr-preview`; their folders under
   `.obsidian/plugins/` can be deleted. Without it: Settings → Community
   Plugins → Enable "OCR Text Layer". Reload once (`Cmd+R`) either way.
-- Usage: [review-view.md](review-view.md).
+- Usage: [plugin.md](plugin.md).
 - Settings → OCR Text Layer → **Check installation** runs `reprocess-raw
   --check-engine` from inside Obsidian, with Obsidian's `PATH`.
 
