@@ -53,7 +53,9 @@ done
 
 echo
 echo "== Engines"
-if ocrmypdf --plugin ocrmypdf_appleocr --help >/dev/null 2>&1; then
+if [ "$(uname -s)" != Darwin ]; then
+    echo "   n/a     Apple Vision Plugin (macOS only; Tesseract reads on Linux for now)"
+elif ocrmypdf --plugin ocrmypdf_appleocr --help >/dev/null 2>&1; then
     echo "   ok      Apple Vision Plugin"
 else
     echo "   missing Apple Vision Plugin (\${VENV_ROOT:-~/.venvs}/ocrmypdf/bin/pip install ocrmypdf-appleocr==0.3.4)"
@@ -61,7 +63,7 @@ fi
 if tesseract --list-langs 2>/dev/null | grep -qx deu; then
     echo "   ok      Tesseract language package 'deu'"
 else
-    echo "   MISSING Tesseract language package 'deu' (brew install tesseract-lang)"
+    echo "   MISSING Tesseract language package 'deu' (macOS: brew install tesseract-lang; Linux: tesseract-ocr-deu or tesseract-langpack-deu)"
 fi
 
 echo

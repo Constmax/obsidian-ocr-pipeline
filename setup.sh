@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # One-time setup for a new laptop: installs everything required by the
-# obsidian-ocr-pipeline (Stage 1 + plugin).
+# obsidian-ocr-pipeline (Stage 1 + plugin) on macOS (Apple Silicon) or Linux
+# (apt or dnf). Windows is not supported: the plugin runs the bash CLIs in bin/.
 # Idempotent — running multiple times is harmless (even after git pull).
 #
 # Usage:  VAULT_ROOT=<vault> ./setup.sh   (checkout outside the vault, #228)
 # Without VAULT_ROOT the repo's parent is taken as the vault (older layout:
-# repo inside the vault). SETUP_YES=1 installs Homebrew without asking.
+# repo inside the vault). SETUP_YES=1 installs Homebrew (macOS) or uv (Linux)
+# without asking.
 # Undo: ./uninstall.sh
 
 set -euo pipefail
@@ -20,13 +22,54 @@ VAULT_ROOT="${VAULT_ROOT:-$(dirname "$REPO")}"
 export VENV_ROOT="${VENV_ROOT:-$HOME/.venvs}"
 export PATH="$HOME/bin:$PATH"
 
+# Fast mode reads lines with Apple Vision (macOS only); Linux gets the
+# accurate mode, which the plugin does not use yet (docs/installation.md).
+RELOAD_KEY="Ctrl+R"; PADDLE_MODE=accurate
+if [ "$(uname -s)" = Darwin ]; then RELOAD_KEY="Cmd+R"; PADDLE_MODE=fast; fi
+
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 ok()   { printf '   ok      %s\n' "$*"; }
 warn() { printf '\033[33m   ⚠ %s\033[0m\n' "$*"; }
 
+confirm() { # $1 = question; SETUP_YES=1 answers yes
+    [ "${SETUP_YES:-0}" = 1 ] && return 0
+    printf '   %s [y/N] ' "$1"
+    local answer
+    read -r answer || answer=""
+    case "$answer" in y|Y|yes) return 0 ;; *) return 1 ;; esac
+}
+
 # ─────────────────────────────────────────────────────── ① Preflight
 say "Preflight"
-[ "$(uname -s)" = "Darwin" ] || { echo "!! Only macOS on Apple Silicon is supported (Linux and Windows are not)"; exit 1; }
+OS="$(uname -s)"
+case "$OS" in
+    Darwin|Linux) ;;
+    MINGW*|MSYS*|CYGWIN*)
+        echo "!! Windows is not supported yet: the plugin runs the bash CLIs in bin/, which Windows cannot start."
+        echo "   Use macOS or Linux (docs/installation.md)."; exit 1 ;;
+    *) echo "!! Only macOS (Apple Silicon) and Linux are supported (this system: $OS)"; exit 1 ;;
+esac
+
+if [ "$OS" = Linux ]; then
+    # Linux has no Apple Vision: Stage 1 reads with Tesseract for now, as a
+    # stopgap until PaddleOCR accurate is measured on real pages
+    # (docs/installation.md, Linux).
+    if command -v apt-get >/dev/null 2>&1; then
+        PKG=apt
+    elif command -v dnf >/dev/null 2>&1; then
+        PKG=dnf
+    else
+        echo "!! Linux without apt-get or dnf: install these packages yourself, then re-run with SETUP_SKIP_PACKAGES=1:"
+        echo "   qpdf ghostscript img2pdf tesseract (+ German language data) poppler pngquant unpaper curl"
+        [ "${SETUP_SKIP_PACKAGES:-0}" = 1 ] || exit 1
+        PKG=none
+    fi
+    DISTRO="$(sed -n 's/^PRETTY_NAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /etc/os-release 2>/dev/null || true)"
+    ok "Linux (${DISTRO:-unknown distribution}, packages via $PKG)"
+    warn "no Apple Vision on Linux: OCR runs on Tesseract for now (weaker on citations), see docs/installation.md"
+    SUDO=""
+    [ "$(id -u)" = 0 ] || SUDO=sudo
+else # macOS, unindented: the block predates Linux support
 # hw.optional.arm64 is 1 on Apple Silicon even when this shell runs under
 # Rosetta, where uname -m says x86_64.
 if [ "$(sysctl -in hw.optional.arm64 2>/dev/null)" != 1 ]; then
@@ -43,10 +86,6 @@ if [ "${MACOS%%.*}" -lt 13 ] 2>/dev/null; then
 fi
 ok "macOS $MACOS"
 
-if [ -z "${VAULT_ROOT_SET:-}" ] && [ ! -d "$VAULT_ROOT/.obsidian" ]; then
-    warn "no vault at '$VAULT_ROOT' — pass it: VAULT_ROOT=<vault> ./setup.sh (the plugin step is skipped otherwise)"
-fi
-
 if xcode-select -p >/dev/null 2>&1; then
     ok "Xcode Command Line Tools"
 else
@@ -61,13 +100,8 @@ if command -v brew >/dev/null 2>&1; then
 else
     echo "   Homebrew missing. setup.sh would install it with the official installer"
     echo "   (https://brew.sh, script from the Homebrew/install HEAD branch)."
-    if [ "${SETUP_YES:-0}" != 1 ]; then
-        printf '   Install Homebrew now? [y/N] '
-        read -r answer || answer=""
-        case "$answer" in
-            y|Y|yes) ;;
-            *) echo "   Install Homebrew yourself (https://brew.sh), then re-run ./setup.sh."; exit 1 ;;
-        esac
+    if ! confirm "Install Homebrew now?"; then
+        echo "   Install Homebrew yourself (https://brew.sh), then re-run ./setup.sh."; exit 1
     fi
     echo "   Installing Homebrew ..."
     NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
@@ -88,15 +122,54 @@ else
     printf '\n# obsidian-ocr-pipeline\neval "$(%s/bin/brew shellenv)"\n' "$(brew --prefix)" >> "$HOME/.zprofile"
     echo "   brew shellenv added to ~/.zprofile (new terminal required)"
 fi
+fi # macOS
 
-# ─────────────────────────────────────────────── ② brew bundle
-say "System packages (brew bundle)"
-brew bundle --file="$REPO/Brewfile"
-ok "Brewfile packages"
+if [ -z "${VAULT_ROOT_SET:-}" ] && [ ! -d "$VAULT_ROOT/.obsidian" ]; then
+    warn "no vault at '$VAULT_ROOT' — pass it: VAULT_ROOT=<vault> ./setup.sh (the plugin step is skipped otherwise)"
+fi
+
+# ─────────────────────────────────────────────── ② System packages
+if [ "$OS" = Darwin ]; then
+    say "System packages (brew bundle)"
+    brew bundle --file="$REPO/Brewfile"
+    ok "Brewfile packages"
+else
+    # The Brewfile's packages under their Linux names; jbig2enc is not
+    # packaged on Debian/Ubuntu (optional: OCRmyPDF compresses less without it).
+    say "System packages ($PKG)"
+    case "$PKG" in
+        apt)
+            $SUDO apt-get update -qq
+            $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qpdf ghostscript img2pdf tesseract-ocr tesseract-ocr-deu \
+                poppler-utils pngquant unpaper curl ;;
+        dnf)
+            $SUDO dnf install -y -q qpdf ghostscript img2pdf tesseract tesseract-langpack-deu \
+                poppler-utils pngquant unpaper curl ;;
+    esac
+    ok "system packages"
+    # uv (managed Python 3.12) has no distro package everywhere: the official
+    # installer puts it into ~/.local/bin.
+    export PATH="$HOME/.local/bin:$PATH"
+    if command -v uv >/dev/null 2>&1; then
+        ok "uv ($(uv --version))"
+    else
+        echo "   uv missing. setup.sh would install it with the official installer"
+        echo "   (https://docs.astral.sh/uv, script from https://astral.sh/uv/install.sh) into ~/.local/bin."
+        if ! confirm "Install uv now?"; then
+            echo "   Install uv yourself (https://docs.astral.sh/uv), then re-run ./setup.sh."; exit 1
+        fi
+        if ! curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh \
+            || ! command -v uv >/dev/null 2>&1; then
+            echo "!! uv could not be installed (see above): install it yourself (https://docs.astral.sh/uv), then re-run ./setup.sh"
+            exit 1
+        fi
+    fi
+fi
 
 # ───────────────────────────────────── ③ Stage-1-venv (ocrmypdf)
 say "Stage 1 — ocrmypdf-venv"
-# Python 3.12 via uv (python-build-standalone): bundles expat itself.
+# Python 3.12 via uv (python-build-standalone): bundles expat itself, and
+# Linux gets the same interpreter as macOS whatever the distro ships.
 # Homebrew Python bottles have broken pyexpat on macOS
 # (Symbol not found: _XML_SetAllocTrackerActivationThreshold).
 uv python install 3.12 >/dev/null 2>&1 || true
@@ -137,19 +210,28 @@ mkvenv "$VENV_ROOT/ocrmypdf" "$PY312"
 # The venv is installed from a lockfile with hashes (#227), never upgraded:
 # a rerun after git pull installs exactly what the checkout pins. Why
 # ocrmypdf 17.8.0 and ocrmypdf-appleocr 0.3.4: requirements/ocrmypdf.in.
+# Linux installs the same versions without Apple Vision (ocrmypdf-linux.lock).
 # `uv pip install`, not `sync`: sync would remove what install-paddle.sh adds.
+if [ "$OS" = Darwin ]; then LOCK=ocrmypdf.lock; else LOCK=ocrmypdf-linux.lock; fi
 uv pip install -q --python "$VENV_ROOT/ocrmypdf/bin/python" --require-hashes \
-    -r "$REPO/requirements/ocrmypdf.lock"
+    -r "$REPO/requirements/$LOCK"
 mkdir -p "$HOME/bin"
 ln -sfn "$VENV_ROOT/ocrmypdf/bin/ocrmypdf" "$HOME/bin/ocrmypdf"
-ok "ocrmypdf + Apple Vision plugin"
+if [ "$OS" = Darwin ]; then ok "ocrmypdf + Apple Vision plugin"; else ok "ocrmypdf"; fi
 
 # PaddleOCR (retained by #71): into the same venv, but it may only add
 # packages, never change the ones above. A failure leaves Apple Vision and
 # Tesseract as they are and is reported in ⑧. Skip with SETUP_PADDLE=0.
+# Linux skips it unless SETUP_PADDLE=1: the plugin runs PaddleOCR only in fast
+# mode, which needs Apple Vision; accurate mode is there to be measured.
 PADDLE_OK=0
-if [ "${SETUP_PADDLE:-1}" = 0 ]; then
-    warn "PaddleOCR skipped (SETUP_PADDLE=0)"
+if [ "$OS" = Linux ]; then PADDLE_DEFAULT=0; else PADDLE_DEFAULT=1; fi
+if [ "${SETUP_PADDLE:-$PADDLE_DEFAULT}" = 0 ]; then
+    if [ "$OS" = Linux ] && [ -z "${SETUP_PADDLE:-}" ]; then
+        ok "PaddleOCR skipped on Linux (SETUP_PADDLE=1 installs accurate mode for measuring)"
+    else
+        warn "PaddleOCR skipped (SETUP_PADDLE=0)"
+    fi
 elif bash "$REPO/install-paddle.sh"; then
     PADDLE_OK=1
 else
@@ -174,8 +256,11 @@ ZEILEN
             echo "   added to ~/.zshrc (new terminal required; this run already uses it)"
         fi ;;
     bash)
+        # Most Linux distributions put ~/bin on PATH from ~/.profile once it exists.
+        # shellcheck disable=SC2088 # printed for the user, not expanded
+        if [ "$OS" = Linux ]; then BASH_PROFILE='~/.profile'; else BASH_PROFILE='~/.bash_profile'; fi
         # shellcheck disable=SC2016 # the line is printed for the user to copy
-        warn 'your shell is bash: add this line to ~/.bash_profile yourself: export PATH="$HOME/bin:$PATH"' ;;
+        warn "your shell is bash: if a new terminal lacks ~/bin, add this line to $BASH_PROFILE yourself: "'export PATH="$HOME/bin:$PATH"' ;;
     fish)
         warn "your shell is fish: run once: fish_add_path ~/bin" ;;
     *)
@@ -216,8 +301,8 @@ bash "$REPO/install.sh"
 say "Stage 3 — Plugin"
 if [ -d "$VAULT_ROOT/.obsidian" ]; then
     VAULT_ROOT="$VAULT_ROOT" bash "$REPO/plugin/install-plugin.sh" --enable
-    if pgrep -x Obsidian >/dev/null 2>&1; then
-        warn "Obsidian is running — reload once (Cmd+R)"
+    if pgrep -xi obsidian >/dev/null 2>&1; then
+        warn "Obsidian is running — reload once ($RELOAD_KEY)"
     fi
 else
     warn "'$VAULT_ROOT' has no .obsidian/ — plugin step skipped (Stage 1 installed)"
@@ -235,7 +320,9 @@ for cmd in pdf-auto pdf-combine pdf-workflow reprocess-raw ocrmypdf qpdf gs img2
         FAIL=1
     fi
 done
-if ocrmypdf --plugin ocrmypdf_appleocr --help >/dev/null 2>&1; then
+if [ "$OS" = Linux ]; then
+    ok "Apple Vision: not on Linux (Tesseract reads for now)"
+elif ocrmypdf --plugin ocrmypdf_appleocr --help >/dev/null 2>&1; then
     ok "Apple Vision plugin"
 else
     warn "Apple Vision plugin not usable"
@@ -247,8 +334,10 @@ else
     echo "   MISSING Tesseract 'deu'"
     FAIL=1
 fi
-if [ "$PADDLE_OK" = 1 ] && ocrmypdf --plugin ocrmypdf_paddle --paddle-check fast >/dev/null 2>&1; then
-    ok "PaddleOCR (fast mode)"
+if [ "$OS" = Linux ] && [ -z "${SETUP_PADDLE:-}" ]; then
+    : # skipped on purpose, see ③
+elif [ "$PADDLE_OK" = 1 ] && ocrmypdf --plugin ocrmypdf_paddle --paddle-check "$PADDLE_MODE" >/dev/null 2>&1; then
+    ok "PaddleOCR ($PADDLE_MODE mode)"
 else
     warn "PaddleOCR not ready (optional; bash $REPO/install-paddle.sh)"
     WARN=1
@@ -275,7 +364,7 @@ fi
 if [ "$WARN" = 1 ]; then
     echo "Done — with open items (see ⚠)."
 else
-    echo "Done. Reload Obsidian (Cmd+R), then everything is ready to use."
+    echo "Done. Reload Obsidian ($RELOAD_KEY), then everything is ready to use."
 fi
-echo "Note: open a new terminal window for new shells (PATH changes in ~/.zshrc)."
+echo "Note: open a new terminal window for new shells (PATH changes)."
 

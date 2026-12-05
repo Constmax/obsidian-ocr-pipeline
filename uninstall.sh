@@ -2,8 +2,8 @@
 # Removes what setup.sh installed (#228): the ~/bin links into this checkout,
 # the venvs, the model caches, the shell lines marked "# obsidian-ocr-pipeline"
 # in ~/.zshrc, and the plugin with its community-plugins.json entry.
-# Homebrew and its packages stay (they may serve other tools): the script
-# lists the brew command instead. The checkout itself stays as well.
+# Homebrew (Linux: the apt/dnf packages and uv) stays, as it may serve other
+# tools: the script lists the brew command instead. The checkout itself stays as well.
 #
 # Usage:  VAULT_ROOT=<vault> ./uninstall.sh [--yes] [--dry-run]
 #   --yes      remove without asking
@@ -81,9 +81,14 @@ done
 if [ -n "$COMMUNITY" ]; then echo "   the plugin ids ${PLUGIN_IDS[*]} in $COMMUNITY"; fi
 echo
 echo "== Stays (remove by hand if nothing else needs it):"
-brew_packages="$(sed -n 's/^brew "\([^"]*\)".*/\1/p' "$REPO/Brewfile" | tr '\n' ' ')"
-echo "   Homebrew packages: brew uninstall ${brew_packages% }"
-echo "   Homebrew itself and its 'brew shellenv' line in ~/.zprofile"
+if [ "$(uname -s)" = Darwin ]; then
+    brew_packages="$(sed -n 's/^brew "\([^"]*\)".*/\1/p' "$REPO/Brewfile" | tr '\n' ' ')"
+    echo "   Homebrew packages: brew uninstall ${brew_packages% }"
+    echo "   Homebrew itself and its 'brew shellenv' line in ~/.zprofile"
+else
+    echo "   the system packages setup.sh installed with apt or dnf (qpdf, ghostscript, img2pdf, tesseract, poppler, pngquant, unpaper)"
+    echo "   uv in ~/.local/bin (uv's own uninstall: https://docs.astral.sh/uv)"
+fi
 echo "   this checkout: $REPO"
 if [ -n "${OCRMYPDF_PADDLE_MODEL_DIR:-}" ]; then
     echo "   the PaddleOCR models in OCRMYPDF_PADDLE_MODEL_DIR: $OCRMYPDF_PADDLE_MODEL_DIR"
@@ -132,4 +137,5 @@ with open(path, "w", encoding="utf-8") as f:
     f.write("\n")
 PY
 fi
-echo "Done. Reload Obsidian (Cmd+R) and open a new terminal."
+if [ "$(uname -s)" = Darwin ]; then RELOAD_KEY="Cmd+R"; else RELOAD_KEY="Ctrl+R"; fi
+echo "Done. Reload Obsidian ($RELOAD_KEY) and open a new terminal."

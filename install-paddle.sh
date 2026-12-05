@@ -10,9 +10,10 @@
 #   2. pip check.
 #   3. The pinned model files are fetched and checked (SHA-256), so the
 #      first OCR run never downloads.
-#   4. --paddle-check for both modes, then a warm smoke test that OCRs one
-#      generated page in fast mode with every HTTP proxy pointed at a closed
-#      port: it must pass without network.
+#   4. --paddle-check for both modes (accurate only on Linux), then a warm
+#      smoke test that OCRs one generated page in fast mode (Linux: accurate)
+#      with every HTTP proxy pointed at a closed port: it must pass without
+#      network.
 #
 # Any failing step stops with exit 1 and a recovery command; Apple Vision
 # and Tesseract stay usable. Idempotent.
@@ -57,7 +58,10 @@ fi
 export HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9
 export http_proxy="$HTTP_PROXY" https_proxy="$HTTPS_PROXY" all_proxy="$ALL_PROXY" NO_PROXY="" no_proxy=""
 
-for mode in accurate fast; do
+# Fast mode reads lines with Apple Vision (macOS only); Linux checks and
+# smoke-tests accurate mode.
+if [ "$(uname -s)" = Darwin ]; then MODES="accurate fast"; SMOKE=fast; else MODES=accurate; SMOKE=accurate; fi
+for mode in $MODES; do
     if ! "$OCRMYPDF" --plugin ocrmypdf_paddle --paddle-check "$mode"; then
         fail "not ready in $mode mode" "$OCRMYPDF --plugin ocrmypdf_paddle --paddle-check $mode"
     fi
@@ -79,7 +83,7 @@ ImageDraw.Draw(image).text((200, 250), "Paddle Probe § 823 BGB", font=font, fil
 image.save(Path(sys.argv[1]).with_suffix(".png"), dpi=(300, 300))
 Path(sys.argv[1]).write_bytes(img2pdf.convert(str(Path(sys.argv[1]).with_suffix(".png"))))
 PYTHON
-if ! "$OCRMYPDF" --plugin ocrmypdf_paddle --paddle-mode fast -l deu --jobs 1 --output-type pdf \
+if ! "$OCRMYPDF" --plugin ocrmypdf_paddle --paddle-mode "$SMOKE" -l deu --jobs 1 --output-type pdf \
         "$WORK/page.pdf" "$WORK/ocr.pdf" >"$WORK/smoke.log" 2>&1 \
     || ! pdftotext "$WORK/ocr.pdf" - | grep -q "823"; then
     cat "$WORK/smoke.log" >&2 || true

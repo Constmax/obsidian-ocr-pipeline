@@ -10,12 +10,17 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 LOCK = REPO / "requirements" / "ocrmypdf.lock"
+LINUX_LOCK = REPO / "requirements" / "ocrmypdf-linux.lock"
+
+
+def _pins(lock):
+    return dict(re.findall(r"^([a-z0-9][a-z0-9._-]*)==(\S+)", lock.read_text(), re.M))
 
 
 def _locked(package):
-    match = re.search(rf"^{re.escape(package)}==(\S+)", LOCK.read_text(), re.M)
-    assert match, f"{package} missing from {LOCK}"
-    return match.group(1)
+    pins = _pins(LOCK)
+    assert package in pins, f"{package} missing from {LOCK}"
+    return pins[package]
 
 
 def test_every_copy_of_the_pin_matches_the_lock():
@@ -36,9 +41,16 @@ def test_the_lock_keeps_appleocr_below_its_entry_point_release():
     assert _locked("ocrmypdf-appleocr") == "0.3.4"
 
 
+def test_the_linux_lock_pins_the_macos_versions_without_apple_vision():
+    macos, linux = _pins(LOCK), _pins(LINUX_LOCK)
+    mac_only = {name for name in macos if name == "ocrmypdf-appleocr" or name.startswith("pyobjc")}
+    assert {name: macos[name] for name in macos.keys() - mac_only} == linux
+
+
 def test_setup_installs_the_lock_without_upgrading():
     setup = (REPO / "setup.sh").read_text()
-    assert "requirements/ocrmypdf.lock" in setup
+    assert "requirements/$LOCK" in setup
+    assert "LOCK=ocrmypdf.lock" in setup and "LOCK=ocrmypdf-linux.lock" in setup
     assert "--require-hashes" in setup
     assert "ocrmypdf==" not in setup
     assert not re.search(r"pip install[^\n]* -U\b", setup)
