@@ -50,9 +50,14 @@ def home(tmp_path):
     return home, vault
 
 
-def _run(home, vault, *args, answer=""):
+def _run(home, vault, *args, answer="", system="Darwin"):
+    # A fake uname picks the platform (setup.sh supports macOS and Linux).
+    fake = home.parent / "fake-uname"
+    fake.mkdir(exist_ok=True)
+    (fake / "uname").write_text(f"#!/bin/sh\necho {system}\n")
+    (fake / "uname").chmod(0o755)
     env = dict(os.environ, HOME=str(home), VENV_ROOT=str(home / ".venvs"),
-               VAULT_ROOT=str(vault))
+               VAULT_ROOT=str(vault), PATH=f"{fake}:{os.environ['PATH']}")
     return subprocess.run(["bash", str(SCRIPT), *args], input=answer,
                           capture_output=True, text=True, env=env, timeout=60, check=False)
 
@@ -76,6 +81,18 @@ def test_yes_removes_what_setup_wrote_and_keeps_the_rest(home):
     # brew packages are listed, never removed.
     assert "brew uninstall" in result.stdout
     assert "tesseract-lang" in result.stdout
+    assert "Cmd+R" in result.stdout
+
+
+def test_on_linux_it_lists_the_distro_packages_and_uv_instead_of_homebrew(home):
+    home, vault = home
+    result = _run(home, vault, "--yes", system="Linux")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "brew" not in result.stdout.replace("brew shellenv", "")
+    assert "apt or dnf" in result.stdout
+    assert "uv in ~/.local/bin" in result.stdout
+    assert "Ctrl+R" in result.stdout
 
 
 def test_without_yes_a_no_changes_nothing(home):

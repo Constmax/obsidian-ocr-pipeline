@@ -7,6 +7,20 @@ plugin folder.
 
 ## Unreleased
 
+### Added
+
+- `setup.sh` runs on Linux (apt or dnf): system packages under their distro
+  names, `uv` through its official installer after asking, and the Stage-1
+  venv from `requirements/ocrmypdf-linux.lock` (the macOS versions without
+  Apple Vision). OCR runs on Tesseract there for now, until PaddleOCR
+  accurate is measured on real pages; `SETUP_PADDLE=1` installs it to measure.
+  Windows still stops with a message.
+
+### Fixed
+
+- The Stage-1 CLIs no longer abort on Linux before OCR: the RAM-based jobs
+  default reads `/proc/meminfo` where `sysctl hw.memsize` does not exist.
+
 ### Changed
 
 - Rotation and deskew in the CLIs (`pdf-combine`, `pdf-workflow`, `pdf-auto`,

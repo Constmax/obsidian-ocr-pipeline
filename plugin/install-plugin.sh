@@ -11,6 +11,7 @@
 #         plugin/install-plugin.sh --print-id
 
 set -euo pipefail
+if [ "$(uname -s)" = Darwin ]; then RELOAD_KEY="Cmd+R"; else RELOAD_KEY="Ctrl+R"; fi
 
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The plugin id lives in manifest.json only (Issue #104): Obsidian loads the
@@ -155,8 +156,8 @@ if updated != enabled:
         json.dump(updated, f, indent=2)
 PY
     echo
-    echo "Done. Reload Obsidian once (Cmd+R)."
+    echo "Done. Reload Obsidian once ($RELOAD_KEY)."
 else
     echo "Done. In Obsidian: Settings → Community plugins → Enable 'OCR Text Layer'."
-    echo "Reload Obsidian once (Cmd+R)."
+    echo "Reload Obsidian once ($RELOAD_KEY)."
 fi

@@ -10,7 +10,7 @@ Klausuren, auch zweispaltig.
 
 Das Plugin ist ein dünner Client: Die eigentliche Arbeit machen die
 Kommandozeilen-Werkzeuge in `bin/` (Stufe 1), die `setup.sh` auf dem Mac
-installiert. Architekturentscheidung: [docs/plugin-roadmap.md](docs/plugin-roadmap.md).
+oder unter Linux installiert. Architekturentscheidung: [docs/plugin-roadmap.md](docs/plugin-roadmap.md).
 
 > **Stand: Release-Kandidat 0.9.0.** Zum Ausprobieren im kleinen Kreis;
 > 1.0.0 folgt nach den Rückmeldungen ([Tracking-Issue #234](https://github.com/Constmax/obsidian-ocr-pipeline/issues/234)).
@@ -18,11 +18,19 @@ installiert. Architekturentscheidung: [docs/plugin-roadmap.md](docs/plugin-roadm
 
 ## Voraussetzungen
 
-- Mac mit Apple Silicon, macOS 13 oder neuer
+- Mac mit Apple Silicon, macOS 13 oder neuer, **oder** Linux mit `apt`
+  (Debian, Ubuntu) bzw. `dnf` (Fedora)
 - Obsidian (Desktop) 1.11 oder neuer
 - zsh als Shell (macOS-Standard); für bash und fish gibt `setup.sh` die
   PATH-Zeile zum Selbsteintragen aus
-- Linux, Windows und Intel-Macs werden nicht unterstützt
+- Windows und Intel-Macs werden nicht unterstützt (Windows braucht erst eine
+  Python-Fassung der Werkzeuge in `bin/`)
+
+**Linux ist ein Übergang:** Dort gibt es kein Apple Vision, die Texterkennung
+läuft mit Tesseract, das Zitate wie „§ 823 Abs. 1 BGB“ deutlich schlechter
+liest. Ziel ist PaddleOCR im Modus *accurate*, sobald er auf echten Seiten
+gemessen ist (`SETUP_PADDLE=1 ./setup.sh` installiert ihn zum Messen; das
+Plugin nutzt ihn noch nicht).
 
 ## Installation
 
@@ -36,12 +44,13 @@ cd ~/obsidian-ocr-pipeline
 VAULT_ROOT=~/Pfad/zu/deinem/Vault ./setup.sh
 ```
 
-Danach Obsidian neu laden (Cmd+R): **OCR Text Layer** ist installiert und
+Danach Obsidian neu laden (Cmd+R, unter Linux Strg+R): **OCR Text Layer** ist installiert und
 aktiviert. Unter *Einstellungen → OCR Text Layer → Check installation* prüft
 das Plugin, ob alle Werkzeuge gefunden werden.
 
 `setup.sh` erledigt dabei: Hinweis auf die Xcode Command Line Tools, Homebrew
-(falls es fehlt), Systempakete per `brew bundle` ([Brewfile](Brewfile)), das
+(falls es fehlt), Systempakete per `brew bundle` ([Brewfile](Brewfile)) bzw.
+unter Linux per `apt`/`dnf` (mit `sudo`) und `uv` (nach Rückfrage), das
 ocrmypdf-venv mit Apple-Vision- und PaddleOCR-Engine, Verknüpfungen in `~/bin`
 samt PATH-Eintrag in `.zshrc` und das Plugin (kopiert, ohne Node). Das Skript
 ist idempotent: Man kann es jederzeit erneut ausführen.
@@ -68,8 +77,8 @@ für eine Erstinstallation braucht es trotzdem `setup.sh`.
 **Deinstallieren:** `VAULT_ROOT=~/Pfad/zu/deinem/Vault ./uninstall.sh` zeigt,
 was `setup.sh` angelegt hat, und entfernt es nach Rückfrage (Links in
 `~/bin`, venvs, Modell-Cache, die markierten Zeilen in `~/.zshrc`, das
-Plugin). Homebrew und seine Pakete bleiben; den passenden `brew
-uninstall`-Befehl gibt das Skript aus.
+Plugin). Homebrew und seine Pakete bleiben (unter Linux die Systempakete
+und `uv`); den passenden `brew uninstall`-Befehl gibt das Skript aus.
 
 Wenn etwas schiefgeht: [docs/installation.md](docs/installation.md).
 

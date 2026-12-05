@@ -51,7 +51,7 @@ Downscaling defaults to **Bicubic** resampling (`/Bicubic`) instead of Ghostscri
 
 ### Jobs Tuning
 
-- `auto` (without `--jobs`): Automatically determined via `detect_safe_jobs()`: ≤ 8 GB RAM → 1 job, ≤ 16 GB → 2 jobs, > 16 GB → 4 jobs. Overridable with `--jobs N`.
+- `auto` (without `--jobs`): Automatically determined via `detect_safe_jobs()` (RAM from `sysctl hw.memsize` on macOS, `/proc/meminfo` on Linux): ≤ 8 GB RAM → 1 job, ≤ 16 GB → 2 jobs, > 16 GB → 4 jobs. Overridable with `--jobs N`.
 - `2`: Safe on Apple Silicon with ≥ 16 GB RAM
 - `1`: Single-threaded, enforced on 8 GB Macs (M1 Air, etc.)
 - `4-8`: High-end machines with abundant RAM only

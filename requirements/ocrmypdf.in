@@ -2,6 +2,7 @@
 # The lock (ocrmypdf.lock) is generated from this file, see docs/installation.md.
 # ocrmypdf 17.8.0: bin/ uses the 17.8 CLI (--engine auto|apple|tesseract).
 # ocrmypdf-appleocr 0.3.4: from 0.4.0 it registers itself via entry point and
-# collides with the --plugin check in install.sh.
+# collides with the --plugin check in install.sh. macOS only: Linux has no
+# Apple Vision (ocrmypdf-linux.lock leaves it out).
 ocrmypdf==17.8.0
-ocrmypdf-appleocr==0.3.4
+ocrmypdf-appleocr==0.3.4; sys_platform == 'darwin'

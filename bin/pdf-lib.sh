@@ -322,11 +322,15 @@ detect_optimizers() {
 }
 
 # detect_safe_jobs
-# Sets JOBS based on available RAM to prevent OOM on low-memory Macs.
-# Called by lib_init when neither --jobs nor --fast chose JOBS.
+# Sets JOBS based on available RAM to prevent OOM on low-memory machines.
+# Called by lib_init when neither --jobs nor --fast chose JOBS. macOS answers
+# `sysctl -n hw.memsize`; Linux has no such key and reads /proc/meminfo.
 detect_safe_jobs() {
-    local ram_gb
-    ram_gb=$(sysctl -n hw.memsize 2>/dev/null | awk '{print int($1/1073741824)}')
+    local ram_gb meminfo="${PDF_LIB_MEMINFO:-/proc/meminfo}"
+    ram_gb=$(sysctl -n hw.memsize 2>/dev/null | awk '{print int($1/1073741824)}' || true)
+    if [ -z "$ram_gb" ] && [ -r "$meminfo" ]; then
+        ram_gb=$(awk '/^MemTotal:/ {print int($2/1048576)}' "$meminfo")
+    fi
     if [ -z "$ram_gb" ] || [ "$ram_gb" -le 8 ]; then
         JOBS=1    # 8 GB: serial OCR — avoids swap thrashing
     elif [ "$ram_gb" -le 16 ]; then

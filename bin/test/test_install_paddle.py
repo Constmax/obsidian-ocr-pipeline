@@ -59,6 +59,8 @@ case "$*" in
 esac
 ''')
     _stub(tmp_path / "stubs" / "pdftotext", 'echo "Paddle Probe § 823 BGB"\n')
+    # The platform: fast mode needs Apple Vision, so Linux checks accurate only.
+    _stub(tmp_path / "stubs" / "uname", 'echo "${FAKE_UNAME:-Darwin}"\n')
     env = dict(os.environ, VENV_ROOT=str(tmp_path / "venvs"), FAKE_LOG=str(log),
                FAKE_CONSTRAINTS=str(tmp_path / "constraints.txt"),
                PATH=f"{tmp_path / 'stubs'}{os.pathsep}{os.environ['PATH']}")
@@ -96,6 +98,17 @@ def test_prefetches_models_and_checks_both_modes_offline(box):
     [smoke] = [c for c in calls if c.startswith("ocrmypdf") and "--paddle-check" not in c]
     assert "--plugin ocrmypdf_paddle --paddle-mode fast" in smoke
     assert "PaddleOCR ready" in result.stdout
+
+
+def test_on_linux_checks_and_smoke_tests_accurate_mode_only(box):
+    result = box.run(uname="Linux")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = box.calls()
+    checks = [c for c in calls if "--paddle-check" in c]
+    assert [c.split()[-1] for c in checks] == ["accurate"]
+    [smoke] = [c for c in calls if c.startswith("ocrmypdf") and "--paddle-check" not in c]
+    assert "--plugin ocrmypdf_paddle --paddle-mode accurate" in smoke
 
 
 @pytest.mark.parametrize("step,recovery", [
