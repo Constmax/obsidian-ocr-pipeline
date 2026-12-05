@@ -32,8 +32,9 @@ shell-only.
 - The B5 gate (per-page character floor, `column_tools.py verify-pages`)
   exists because of `docs/BUGREPORT-2026-07-06-split-merge.md`.
 - `bin/test` holds behavioral tests with stubbed tools on `PATH`; only
-  `test_hocr_text_layer_order.py`, `test_existing_text_layer.py` and
-  `test_appleocr_no_boxes.py` (macOS) run the pinned ocrmypdf, and
+  `test_hocr_text_layer_order.py`, `test_existing_text_layer.py`,
+  `test_fast_deskew.py` and `test_appleocr_no_boxes.py` (macOS) run the
+  pinned ocrmypdf, and
   `test_downscale.py` the real Ghostscript and `test_mediabox.py` the real
   Ghostscript, qpdf and pdfinfo (slow, skipped without them).
 
@@ -45,6 +46,9 @@ Upgrade a pin together with the migration it needs:
   (`--plugin ocrmypdf_appleocr` / `ocrmypdf_paddle`) and leaves ocrmypdf's own
   `--ocr-engine` at `auto`, which is how both plugins activate
   (`ocrmypdf_paddle._selected`). Verify that mechanism on the new version.
+  `fast_deskew.py` replaces three private page steps of
+  `ocrmypdf._pipelines._common` (#206); check them against the new
+  `_pipeline.py` and run `test_fast_deskew.py`.
 - **ocrmypdf-appleocr `0.3.4`**: from 0.4.0 it self-registers via entry
   point, which collides with the `--plugin` check in `install.sh`.
   `appleocr_no_boxes.py` rebinds its `generate_pdf` to drop the red line

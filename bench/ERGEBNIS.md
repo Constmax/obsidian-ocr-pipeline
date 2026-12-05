@@ -2991,7 +2991,10 @@ allein sind also nicht der große Posten, sondern das Neuzeichnen der Seite.
   reichlich Abstand. Die 442 gegen 341 Wörter der Spike-Messung
   (`docs/paddle-textlayer.md`) treten heute nicht mehr auf.
 - Das entzerrte Bild wird mit PNG-Stufe 1 statt 6 geschrieben (gleiche
-  Pixel, 0,19 statt 0,49 s).
+  Pixel, 0,19 statt 0,49 s), aber nur, wenn das sichtbare Bild ohnehin als
+  JPEG neu kodiert wird. Ein PNG-Seitenbild übernimmt img2pdf unverändert;
+  mit Stufe 1 wuchs eine Flate-Graustufenseite bei `--optimize 0` um 38 %.
+- **B5:** Alle `pdf-combine`-Läufe bestanden das Quality Gate.
 
 **Zeit, Aufpreis beider Flags gegenüber keinem (s/Seite):**
 

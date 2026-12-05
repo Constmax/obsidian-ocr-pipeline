@@ -14,8 +14,8 @@ flag. It replaces three of OCRmyPDF 17.8.0's page steps; the engine's own
   on the raster, as before.
 - A page skewed less than `DEADBAND` degrees is left as it is: rotating it
   would resample the whole page for a tilt the text layer does not notice.
-- The deskewed image is written with PNG compression level 1: the same
-  pixels, written about 2.5 times faster.
+- A deskewed page whose visible image becomes a JPEG is written with PNG
+  compression level 1: the same pixels, written about 2.5 times faster.
 """
 from __future__ import annotations
 
@@ -24,7 +24,11 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 from PIL import Image, ImageColor
 
-from ocrmypdf._pipeline import calculate_image_dpi, get_page_square_dpi
+from ocrmypdf._pipeline import (
+    calculate_image_dpi,
+    get_page_square_dpi,
+    should_visible_page_image_use_jpg,
+)
 from ocrmypdf._pipelines import _common
 
 log = logging.getLogger(__name__)
@@ -110,7 +114,10 @@ def preprocess_deskew(input_file, page_context):
             resample=Image.Resampling.BICUBIC,
             fillcolor=ImageColor.getcolor("white", mode=im.mode),
         )
-        deskewed.save(output_file, dpi=dpi, compress_level=1)
+        # A JPEG visible image is encoded from this file again; a PNG one goes
+        # into the PDF as written, so it keeps the default compression.
+        fast = should_visible_page_image_use_jpg(page_context.pageinfo)
+        deskewed.save(output_file, dpi=dpi, compress_level=1 if fast else 6)
     return output_file
 
 
