@@ -12,9 +12,12 @@ if something fails afterwards.
   docs and iCloud syncs the editable install that `~/bin` points to. Without
   `VAULT_ROOT`, setup takes the repo's parent as the vault (older layout) and
   warns when that folder has no `.obsidian/`.
-- **Requirements:** macOS 13 or later on Apple Silicon; setup stops on an
-  Intel Mac (checked with `sysctl hw.optional.arm64`, so a Rosetta shell on
-  Apple Silicon only warns), on older macOS and on Linux. Obsidian desktop 1.11 or later.
+- **Requirements:** macOS 13 or later on Apple Silicon, or Linux with `apt`
+  or `dnf`; setup stops on an Intel Mac (checked with
+  `sysctl hw.optional.arm64`, so a Rosetta shell on Apple Silicon only warns),
+  on older macOS and on Windows (Git Bash, MSYS, Cygwin). Obsidian desktop
+  1.11 or later. Windows needs the CLIs in `bin/` ported from bash to Python
+  first: the plugin spawns `~/bin/reprocess-raw`, which Windows cannot run.
 - **Side effects:** setup installs Homebrew with the official installer from
   the Homebrew/install HEAD branch, after asking (`SETUP_YES=1` skips the
   question); Python 3.12 through `uv` from Homebrew; the venv under
@@ -23,7 +26,22 @@ if something fails afterwards.
   zsh, to `~/.zshrc` (`PATH`); a `VENV_ROOT` other than the default goes to
 `~/.zshrc` whatever the shell. For bash
   and fish it prints the PATH line instead of writing it. The plugin finds the
-  CLIs in `~/bin` without PATH.
+  CLIs in `~/bin` without PATH. On Linux, see the next item.
+- **Linux (stopgap):** setup installs `qpdf ghostscript img2pdf tesseract
+  (+ German data) poppler pngquant unpaper curl` with `sudo apt-get` or
+  `sudo dnf` (`jbig2enc` is not packaged on Debian/Ubuntu; OCRmyPDF only
+  compresses less), `uv` with its official installer into `~/.local/bin`
+  after asking (`SETUP_YES=1` skips the question), and the venv from
+  `requirements/ocrmypdf-linux.lock`. Nothing goes to `~/.zprofile`. Without
+  Apple Vision, `auto` resolves to Tesseract, which reads citations far worse
+  (`bench/ERGEBNIS.md`); the target engine on Linux is PaddleOCR accurate,
+  not yet measured on real pages. PaddleOCR is skipped on Linux unless
+  `SETUP_PADDLE=1`: the plugin runs it only in fast mode, which needs Apple
+  Vision, so `install-paddle.sh` there checks and smoke-tests accurate mode
+  for CLI runs (`--engine paddle --paddle-mode accurate`). With it installed,
+  `auto` prints that fast mode is not ready and stays on Tesseract. Another
+  distribution: install those packages yourself and run
+  `SETUP_SKIP_PACKAGES=1 ./setup.sh`.
 - **Custom `VENV_ROOT`:** works in terminals (setup writes it to `~/.zshrc`),
   but Obsidian started from the Dock does not read `~/.zshrc`. The plugin then
   still reaches OCRmyPDF through `~/bin/ocrmypdf`, while the Python lookups in
@@ -36,7 +54,7 @@ if something fails afterwards.
   in `~/.zshrc`, and the plugin folder (also the old ids `ocr-preview`,
   `ocr-vorschau`) with its `community-plugins.json` entry. Homebrew, its
   packages (it prints the `brew uninstall` command), the `brew shellenv` line
-  and the checkout stay. `--dry-run` only lists, `--yes` skips the question.
+  and the checkout stay; on Linux the apt/dnf packages and `uv` stay. `--dry-run` only lists, `--yes` skips the question.
 
 ## If `setup.sh` Fails at Step X
 
@@ -113,7 +131,19 @@ uv pip compile requirements/ocrmypdf.in --python-version 3.12 \
   --annotation-style line -o requirements/ocrmypdf.lock
 ```
 
-`bin/test/test_ocrmypdf_pin.py` (part of `make check`) fails when CI, the cloud
+Linux installs `requirements/ocrmypdf-linux.lock`: the same versions, without
+`ocrmypdf-appleocr` and pyobjc (marked `sys_platform == 'darwin'` in the
+`.in`). Regenerate it after the macOS lock, constrained by it:
+
+```bash
+uv pip compile requirements/ocrmypdf.in -c requirements/ocrmypdf.lock \
+  --python-version 3.12 --python-platform x86_64-unknown-linux-gnu \
+  --generate-hashes --no-header --annotation-style line \
+  -o requirements/ocrmypdf-linux.lock
+```
+
+`bin/test/test_ocrmypdf_pin.py` (part of `make check`) fails when the Linux
+lock pins other versions than the macOS lock, or when CI, the cloud
 session hook, `ocrmypdf_paddle/pyproject.toml` or the pinned tests name
 another OCRmyPDF version than the lock.
 
