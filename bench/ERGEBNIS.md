@@ -2937,3 +2937,101 @@ Keine Messung. Stufe 2 (`pdf2md/`) und ihre Benchmarks (`bench_ocr.py`,
 beziehen sich auf den Stand dieses Tags. `vergleiche()` aus `bench_ocr.py`
 lebt unverändert in `bench/text_metrics.py` weiter, weil `stage1_bench.py`
 damit zählt; die Zahlen der Stufe-1-Nachträge bleiben damit vergleichbar.
+
+## Nachtrag 2026-12-05 (34): Drehen und Entzerren in halber Zeit (#206)
+
+Frage aus #206: Wie teilen sich die Kosten von `--rotate-pages` und
+`--deskew` auf, und wie lassen sie sich halbieren, ohne den Textlayer zu
+verschlechtern? Umgesetzt ist `bin/fast_deskew.py`, ein OCRmyPDF-Plugin, das
+`pdf-combine` bei jeder Engine lädt, sobald es eines der beiden Flags setzt.
+
+**Aufbau.**
+- **Seiten für die Zeit:** die 8 Handyfoto-Seiten aus Nachtrag 31 (gleiches
+  Bild-PDF), dazu eine schiefe Mischung aus 8 Seiten zweier ungesehener Scans
+  (`raw/OeR/Baurecht/baurecht-fall-01.pdf` S. 3,
+  `raw/StR/Strafrecht-BT/strafrecht-bt-diebstahl-skript-01.pdf` S. 5), um
+  0 bis 4° gedreht.
+- **Seiten für die Qualität:** Lesereihenfolge auf der Wahrheitsmenge und den
+  Holdouts 1 und 2 (`bench/reading_order.py`, Workflow `unsplit-paddle-fast`,
+  42 Seiten). Holdout 3 und 4 und die Kohorten von `stage1_bench.py` ließen
+  sich nicht vorbereiten: ihre Quell-PDFs liegen nach der Umbenennung im
+  Vault nicht mehr unter ihrem alten Pfad. `VAULT_ROOT` war das Backup
+  `~/Backups/JuraVault-raw/2026-11-26-0215`.
+- **Kippreihe:** die zwei ungesehenen Seiten um 0, 0,1, 0,2, 0,3, 0,5, 1, 2
+  und 4° gekippt und um 90, 180 und 270° gedreht (22 Seiten), je mit und ohne
+  `--deskew`; Wörter aus `pdftotext -bbox`.
+- **Umgebung:** M1, 8 GB; ocrmypdf 17.8.0, Tesseract 5.5.3; Paddle fast aus
+  diesem Checkout. Last 2,4–4,5 durch andere Sitzungen; Vorher und Nachher
+  liefen immer direkt hintereinander, mindestens zwei Runden.
+
+**Wohin die Zeit geht** (OCRmyPDF allein, `--optimize 0 --output-type pdf`,
+8 Handyfoto-Seiten, s/Seite):
+
+| Variante | s/Seite |
+|---|---:|
+| beide Flags | 5,37 |
+| nur `--rotate-pages` | 3,56 |
+| nur `--deskew` | 4,35 |
+| keines | 2,51 |
+
+Je Schritt mit beiden Flags: Entzerren 1,71 (davon Tesseracts Winkel 0,73,
+Drehen 0,35, PNG schreiben 0,49), OSD 0,74, Vorschau-Raster 0,17, sichtbares
+JPEG 0,16. Das Vorschau-Raster ist auf 300 dpi begrenzt; die Tesseract-Aufrufe
+allein sind also nicht der große Posten, sondern das Neuzeichnen der Seite.
+
+**Was das Plugin ändert.**
+- Der Schiefwinkel wird auf der Vorschau gemessen, gleichzeitig mit der OSD.
+  Vorschau- und Rasterwinkel lagen auf den 22 Seiten höchstens 0,08°
+  auseinander. Nach einer Drehung um 90 oder 270° wird neu gemessen.
+- Während der OSD zeichnet Ghostscript die Seite schon aufrecht; ohne Drehung
+  ist das genau das Raster, das OCRmyPDF danach zeichnen würde.
+- Unter 0,5° bleibt die Seite ungedreht. In der Kippreihe änderte sich die
+  Wortzahl von `pdftotext -bbox` mit Paddle fast auch bei 3–4° kaum (951
+  gegen 956 und 350 gegen 350, mit und ohne Entzerren); 0,5° lässt also
+  reichlich Abstand. Die 442 gegen 341 Wörter der Spike-Messung
+  (`docs/paddle-textlayer.md`) treten heute nicht mehr auf.
+- Das entzerrte Bild wird mit PNG-Stufe 1 statt 6 geschrieben (gleiche
+  Pixel, 0,19 statt 0,49 s), aber nur, wenn das sichtbare Bild ohnehin als
+  JPEG neu kodiert wird. Ein PNG-Seitenbild übernimmt img2pdf unverändert;
+  mit Stufe 1 wuchs eine Flate-Graustufenseite bei `--optimize 0` um 38 %.
+- **B5:** Alle `pdf-combine`-Läufe bestanden das Quality Gate.
+
+**Zeit, Aufpreis beider Flags gegenüber keinem (s/Seite):**
+
+| Seiten, Engine | vorher | nachher | Faktor |
+|---|---:|---:|---:|
+| 8 Handyfotos, Paddle fast, `--jobs 1` | 2,61 | 0,66 | 4,0 |
+| schiefe Mischung, Paddle fast | 2,62 | 0,93 | 2,8 |
+| schiefe Mischung, Tesseract, `--jobs 2` | 1,31 | 0,57 | 2,3 |
+
+Ohne das vorgezogene Raster lag der Aufpreis auf den Handyfotos bei 1,20
+(Faktor 2,2), auf der schiefen Mischung bei 1,45 (Faktor 1,8). Ganze Läufe über `pdf-combine` (Paddle fast, mit Zusammenführen und
+Quality Gate): 8 Handyfotos 5,71 → 3,44 / 3,91 s/Seite, schiefe Mischung
+5,09 / 5,32 → 3,58 / 3,53. Die Wahrheitsmenge lief 102 → 70 s, Holdout
+76 → 54 s, Holdout 2 84 → 58 s.
+
+**Qualität.**
+- **Lesereihenfolge** (42 Seiten): unverändert oder leicht besser. Nicht
+  gefundene Zeilen 13 → 11, 13 → 14 und 5 → 3; n09 91,6 → 91,8 %, n13
+  99,9 → 100 %, m07 98,7 → 98,8 %; keine Seite verschränkt mehr oder weniger.
+- **Text:** Läufe sind deterministisch (zwei Runden je Stand gleich). Vorher
+  gegen nachher unterscheiden sich 0–8 % der Wort-Tokens je Seite, und die
+  Reihenfolge verschiebt sich auf Zweispaltern: Apple Vision liest eine um
+  wenige Zehntelgrad anders gedrehte Seite anders. Auf der 4°-Seite liegt
+  der Text gegen dieselbe Seite ungekippt vorher 61, nachher 60 Tokens
+  daneben.
+- **Gedrehte Seiten:** Die einzige Seite der Kippreihe, die OSD dreht (90°),
+  ergibt vorher und nachher denselben Text. Die übrigen gedrehten Seiten
+  dreht OSD weder vorher noch nachher (#152).
+
+**Grenzen.**
+- Die Kohorten von `stage1_bench.py`, auch die Schief-Kohorte, sind nicht
+  gemessen, weil ihre Quellen fehlen.
+- Auf Seiten über 0,5° bleibt nur der kleinere Gewinn aus vorgezogenem
+  Raster, gleichzeitiger Winkelmessung und schnellerem PNG; die schiefe
+  Mischung (5 von 8 Seiten gedreht) zeigt, dass das für Faktor 2 reicht.
+- Mit `--jobs 2` und mehr laufen die Seiten ohnehin parallel; dort zählt vor
+  allem die gesparte Arbeit, nicht das Überlappen.
+- Das Plugin ersetzt drei Schritte aus OCRmyPDFs internem Modul
+  `_pipelines._common`; es setzt die gepinnte Version 17.8.0 voraus und
+  bricht beim Laden ab, wenn ein Schritt fehlt.

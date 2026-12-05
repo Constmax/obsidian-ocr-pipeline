@@ -21,6 +21,13 @@ plugin folder.
 - The Stage-1 CLIs no longer abort on Linux before OCR: the RAM-based jobs
   default reads `/proc/meminfo` where `sysctl hw.memsize` does not exist.
 
+### Changed
+
+- Rotation and deskew in the CLIs (`pdf-combine`, `pdf-workflow`, `pdf-auto`,
+  `reprocess-raw` without `--in-place`) take half the time or less, with
+  every engine. Pages skewed less than 0.5° are no longer resampled (#206).
+  The plugin's "Add OCR text layer" runs neither step and is unaffected.
+
 ## 0.9.0 (release candidate)
 
 The release candidate for the small circle: test it in a fresh macOS user

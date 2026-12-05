@@ -534,7 +534,7 @@ def _run_paddle(args, name, workflow, source, out):
     work.mkdir(exist_ok=True)
     ocr = [args.python, "-m", "ocrmypdf", "--plugin", "ocrmypdf_paddle", "--paddle-mode", mode,
            "-l", "deu", "--skip-text", "--optimize", str(args.optimize), "--jobs", "1",
-           "--max-image-mpixels", "400"]
+           "--max-image-mpixels", "400", "--plugin", REPOSITORY / "bin" / "fast_deskew.py"]
     target = out / source.name
     with _log(args, name) as log:
         log.write(f"== {source.name}\n")

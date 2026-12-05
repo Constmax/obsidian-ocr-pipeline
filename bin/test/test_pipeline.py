@@ -241,6 +241,18 @@ def test_single_output_ocr_flags(box, script, flags):
     assert [_ocr_flags(c) for c in box.calls("ocrmypdf")] == [flags]
 
 
+@pytest.mark.parametrize("options,loaded", [((), True), (("--text-only",), False)])
+def test_rotation_and_deskew_load_the_fast_plugin(box, options, loaded):
+    """Issue #206: bin/fast_deskew.py halves what both flags cost; without
+    them (--text-only) it is not loaded."""
+    _write(box.work, {"a.pdf": "a"})
+
+    box.run("pdf-combine.sh", "out", *options)
+
+    [call] = box.calls("ocrmypdf")
+    assert (f"--plugin {BIN / 'fast_deskew.py'}" in call) is loaded, call
+
+
 @pytest.mark.parametrize("rc,shown", [("0", "1"), ("3", "1"), ("2", "?")])
 def test_combine_page_count_survives_qpdf_warnings(box, rc, shown):
     """qpdf exits 3 when it printed the count with warnings."""

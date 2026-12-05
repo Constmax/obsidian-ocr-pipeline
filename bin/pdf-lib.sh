@@ -573,11 +573,18 @@ build_ocr_args() {
     # "confidence too low to rotate" warnings observed on split pages) and
     # mismatched rotation between the two halves would break the merge.
     # --text-only keeps the pages as they are, /Rotate included (#180).
+    local turns=false
     if [ "$no_rotate" = false ] && [ "$TEXT_ONLY" = false ]; then
         args+=(--rotate-pages)
+        turns=true
     fi
     if [ "$no_deskew" = false ] && [ "$TEXT_ONLY" = false ]; then
         args+=(--deskew)
+        turns=true
+    fi
+    # Same angles from the engine, half the time (#206).
+    if [ "$turns" = true ]; then
+        args+=(--plugin "$SCRIPT_DIR/fast_deskew.py")
     fi
     # PaddleOCR runs one OCR job: parallel workers each load the models.
     local jobs="$JOBS"

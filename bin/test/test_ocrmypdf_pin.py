@@ -32,6 +32,7 @@ def test_every_copy_of_the_pin_matches_the_lock():
         "bin/test/test_hocr_text_layer_order.py": f'PINNED_OCRMYPDF = "{version}"',
         "bin/test/test_existing_text_layer.py": f'PINNED_OCRMYPDF = "{version}"',
         "bin/test/test_appleocr_no_boxes.py": f'!= "{version}"',
+        "bin/test/test_fast_deskew.py": f'PINNED_OCRMYPDF = "{version}"',
     }
     for path, expected in copies.items():
         assert expected in (REPO / path).read_text(), f"{path} does not pin {version}"
