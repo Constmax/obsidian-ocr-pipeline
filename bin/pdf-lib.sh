@@ -772,9 +772,9 @@ ocr_with_retry() {
 # Options are the OCR flags that differ between the CLIs: --force-ocr
 # replaces --skip-text, --no-clean leaves out unpaper's --clean.
 #
-# Temporary files: every intermediate, including the quality gate's retries, lives in one run folder under $WORK_DIR (the
-# caller's, which its EXIT trap removes on interrupt). The run folder is
-# removed on every return. The result is renamed onto <output.pdf> last, so
+# Temporary files: every intermediate, including the quality gate's
+# retries, lives in one run folder under $WORK_DIR (the caller's, which its
+# EXIT trap removes on interrupt). The run folder is removed on every return. The result is renamed onto <output.pdf> last, so
 # <output.pdf> is the finished file or absent.
 #
 # Sets PIPELINE_PAGES to the page count of the merged input, and
