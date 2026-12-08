@@ -8,16 +8,15 @@ this order:
   python bench/reading_order.py recognize   # RapidOCR and the pinned models
   python bench/reading_order.py overlay     # images for the hand check
   python bench/reading_order.py run         # every workflow on every page
-  python bench/reading_order.py score       # comparison and gate decision
+  python bench/reading_order.py score       # comparison of the workflows
 
 All commands need the pinned OCRmyPDF environment (img2pdf, pikepdf).
 `recognize` and the Paddle workflows also need rapidocr, onnxruntime and
 OCRMYPDF_PADDLE_MODEL_DIR (docs/paddle-textlayer.md, step 2), and
-`unsplit-paddle-fast` also pyobjc-framework-Vision on macOS 13 or later, so
-`run` starts it only when named. The unsplit workflows run what the plugin's
-"Add OCR text layer" runs, `reprocess-raw --output --text-only` (no rotation,
-deskew or downscaling, #269), with the Stage-1 venv under VENV_ROOT; the split
-Apple and Tesseract workflows run bin/pdf-auto.sh and need `ocrmypdf` on PATH.
+`paddle-fast` also pyobjc-framework-Vision on macOS 13 or later, so `run`
+starts it only when named. Every workflow runs what the plugin's "Add OCR
+text layer" runs, `reprocess-raw --output --text-only` (no rotation, deskew
+or downscaling, #269), with the Stage-1 venv under VENV_ROOT.
 
 The truth (bench/reading_order_truth.json) names each source page and lists
 hand-drawn regions in reading order: header, column body, footnotes, margin
@@ -45,7 +44,6 @@ import argparse
 import itertools
 import json
 import math
-import os
 import re
 import shutil
 import statistics
@@ -62,8 +60,7 @@ from paths import BENCH, PADDLE_SRC, REPOSITORY, REPROCESS_RAW, VAULT_ROOT, stag
 
 TRUTH = BENCH / "reading_order_truth.json"
 RUN_DIR = BENCH / "reading-order-lauf"
-COLUMN_TOOLS = REPOSITORY / "bin" / "column_tools.py"
-PDF_AUTO = REPOSITORY / "bin" / "pdf-auto.sh"
+VERIFY_PAGES = REPOSITORY / "bin" / "verify_pages.py"
 
 GRAM = 4
 MIN_CHARS = 10
@@ -75,36 +72,23 @@ DUPLICATE_COVERAGE = 0.8
 #: column of a section keeps at least this share of its matched lines.
 MIN_DECIDED = 0.5
 MIN_PAGE_CHARS = 50  # B5 default of reprocess-raw
-GATE_POINTS = 0.01
 
 ROLES = {"header", "heading", "body", "footnote", "note", "footer"}
 COLUMN_ROLES = {"body", "footnote", "note"}
 
-#: Split Stage-1 workflows as bin/pdf-auto.sh runs them, with the quality
-#: gate and its retries.
-SHELL_WORKFLOWS = {
-    "split-apple": ["--engine", "apple", "--split-columns"],
-    "split-tesseract": ["--engine", "tesseract", "--split-columns"],
+#: The plugin's command line per page, `reprocess-raw <page> --output <out>
+#: --text-only`, with these engine flags. The fast mode needs Apple Vision
+#: (macOS); it is what the plugin's Automatic runs there. Until #270 these were
+#: named `unsplit-*` and compared with split workflows.
+WORKFLOWS = {
+    "apple": ["--engine", "apple"],
+    "tesseract": ["--engine", "tesseract"],
+    "paddle": ["--engine", "paddle", "--paddle-mode", "accurate"],
+    "paddle-fast": ["--engine", "paddle", "--paddle-mode", "fast"],
 }
-#: PaddleOCR split by column_tools.py, with its --paddle-mode. Arguments
-#: mirror build_ocr_args in bin/pdf-lib.sh for one job.
-PADDLE_WORKFLOWS = {"split-paddle": "accurate"}
-#: Unsplit workflows: the plugin's command line per page,
-#: `reprocess-raw <page> --output <out> --text-only` with these engine flags.
-#: The fast mode needs Apple Vision (macOS).
-PLUGIN_WORKFLOWS = {
-    "unsplit-apple": ["--engine", "apple"],
-    "unsplit-tesseract": ["--engine", "tesseract"],
-    "unsplit-paddle": ["--engine", "paddle", "--paddle-mode", "accurate"],
-    "unsplit-paddle-fast": ["--engine", "paddle", "--paddle-mode", "fast"],
-}
-WORKFLOWS = ["split-apple", "split-tesseract", "unsplit-apple", "unsplit-tesseract",
-             "split-paddle", "unsplit-paddle", "unsplit-paddle-fast"]
 #: Workflows `run` starts only when named, because they need Apple Vision.
-OPT_IN_WORKFLOWS = ("unsplit-paddle-fast",)
+OPT_IN_WORKFLOWS = ("paddle-fast",)
 DEFAULT_WORKFLOWS = [name for name in WORKFLOWS if name not in OPT_IN_WORKFLOWS]
-SPLIT_BASELINES = ("split-apple", "split-tesseract")
-CANDIDATE = "unsplit-paddle"
 #: Line orders computed from the truth lines without OCRmyPDF, for reference.
 LINE_ORDERS = ("rapidocr-order", "order_lines")
 
@@ -375,33 +359,6 @@ def summarize(pages):
     }
 
 
-def decide(summaries, checks):
-    """("unsplit is supported" | "keep split mode", reasons) per the plan's gate."""
-    candidate = summaries.get(CANDIDATE)
-    baselines = [summaries[name]["median"] for name in SPLIT_BASELINES
-                 if name in summaries and summaries[name]["median"] is not None]
-    if candidate is None or candidate["median"] is None or not baselines:
-        return "keep split mode", ["the candidate or every split baseline is missing"]
-    reasons = []
-    baseline = max(baselines)
-    if candidate["full_width_misplaced"] or candidate["full_width_duplicated"]:
-        reasons.append(
-            f"{candidate['full_width_misplaced']} full-width lines misplaced, "
-            f"{candidate['full_width_duplicated']} duplicated")
-    if candidate["full_width_unmatched"]:
-        reasons.append(f"{candidate['full_width_unmatched']} full-width lines not found")
-    if candidate["interleaved_pages"]:
-        reasons.append(f"columns interleaved on {candidate['interleaved_pages']} pages")
-    if candidate["median"] < baseline - GATE_POINTS:
-        reasons.append(f"median ordering accuracy {candidate['median']:.1%} is more than one "
-                       f"point below the split baseline {baseline:.1%}")
-    failed = [f"{page}: {', '.join(problems)}"
-              for page, problems in checks.get(CANDIDATE, {}).items() if problems]
-    if failed:
-        reasons.append("page checks failed (" + "; ".join(failed) + ")")
-    return ("keep split mode" if reasons else "unsplit is supported"), reasons
-
-
 # ── Commands ───────────────────────────────────────────────────────────────
 
 
@@ -519,18 +476,10 @@ def run(args):
         out = args.run_dir / "runs" / name
         out.mkdir(parents=True, exist_ok=True)
         started = time.monotonic()
-        if name in SHELL_WORKFLOWS:
-            with _log(args, name) as log:
-                subprocess.run([str(PDF_AUTO), str(pages), "--output-dir", str(out),
-                                *SHELL_WORKFLOWS[name]], stdout=log, stderr=subprocess.STDOUT)
-        elif name in PADDLE_WORKFLOWS:
-            for spec in specs:
-                _run_paddle(args, name, PADDLE_WORKFLOWS[name], pages / f"{spec['id']}.pdf", out)
-        elif name in PLUGIN_WORKFLOWS:
-            for spec in specs:
-                _run_plugin(args, name, PLUGIN_WORKFLOWS[name], pages / f"{spec['id']}.pdf", out)
-        else:
+        if name not in WORKFLOWS:
             raise SystemExit(f"unknown workflow {name}")
+        for spec in specs:
+            _run_plugin(args, name, WORKFLOWS[name], pages / f"{spec['id']}.pdf", out)
         print(f"{name}: {time.monotonic() - started:.0f} s")
 
 
@@ -553,30 +502,6 @@ def _run_plugin(args, name, flags, source, out):
         log.write(f"seconds {time.monotonic() - started:.1f}\n")
 
 
-def _run_paddle(args, name, mode, source, out):
-    env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(PADDLE_SRC), env.get("PYTHONPATH")]))
-    env["OCRMYPDF_PADDLE_DEBUG_DIR"] = str(out / "debug" / source.stem)
-    work = out / "work"
-    work.mkdir(exist_ok=True)
-    ocr = [args.python, "-m", "ocrmypdf", "--plugin", "ocrmypdf_paddle", "--paddle-mode", mode,
-           "-l", "deu", "--skip-text", "--optimize", str(args.optimize), "--jobs", "1",
-           "--max-image-mpixels", "400"]
-    target = out / source.name
-    with _log(args, name) as log:
-        log.write(f"== {source.name}\n")
-        log.flush()
-        call = lambda command: subprocess.run([str(c) for c in command], env=env, stdout=log,
-                                              stderr=subprocess.STDOUT, check=True)
-        started = time.monotonic()
-        halves, page_map, recognized = (work / f"{source.stem}-{suffix}"
-                                        for suffix in ("split.pdf", "map.json", "ocr.pdf"))
-        call([args.python, COLUMN_TOOLS, "split", source, halves, "--map", page_map, "--auto"])
-        call([*ocr, halves, recognized])
-        call([args.python, COLUMN_TOOLS, "merge", recognized, target, "--map", page_map])
-        log.write(f"seconds {time.monotonic() - started:.1f}\n")
-
-
 def _pdftotext(pdf):
     return subprocess.run(["pdftotext", "-raw", str(pdf), "-"], capture_output=True, text=True,
                           check=True).stdout
@@ -589,7 +514,7 @@ def page_checks(pdf, python):
     pages = re.search(r"^Pages:\s+(\d+)", info, re.M)
     if not pages or pages.group(1) != "1":
         problems.append(f"{pages.group(1) if pages else 'no'} pages instead of 1")
-    verify = subprocess.run([python, str(COLUMN_TOOLS), "verify-pages", str(pdf),
+    verify = subprocess.run([python, str(VERIFY_PAGES), str(pdf),
                              "--min-chars", str(MIN_PAGE_CHARS)], capture_output=True, text=True)
     if verify.returncode:
         problems.append(f"B5: fewer than {MIN_PAGE_CHARS} characters")
@@ -649,7 +574,6 @@ def score(args):
             page["common_accuracy"] = precedence(page["positions"], common)
 
     summaries = {name: summarize(pages) for name, pages in results.items()}
-    decision, reasons = decide(summaries, checks)
 
     print("| Workflow | Pages | Median | Mean | Min | Median (common lines) | Interleaved "
           "pages | Full-width misplaced / duplicated / not found | Unmatched | Duplicated | "
@@ -678,13 +602,9 @@ def score(args):
             mark = "*" if page["interleaved_sections"] else ""
             cells.append(f"{_percent(page['accuracy'])}{mark}")
         print(f"| {spec['id']} | {spec['layout']} | " + " | ".join(cells) + " |")
-    print()
-    print(f"Decision: **{decision}**")
-    for reason in reasons:
-        print(f"- {reason}")
 
     report = {
-        "decision": decision, "reasons": reasons, "summaries": summaries,
+        "summaries": summaries,
         "checks": checks, "sizes": sizes,
         "pages": {name: {page: {k: v for k, v in scores.items() if k != "positions"}
                          for page, scores in pages.items()}
@@ -709,9 +629,6 @@ def main(argv=None):
     run_parser.add_argument("workflows", nargs="*", metavar="WORKFLOW",
                             help=f"default: {', '.join(DEFAULT_WORKFLOWS)}; also "
                                  f"{', '.join(OPT_IN_WORKFLOWS)} (Apple Vision)")
-    run_parser.add_argument("--optimize", type=int, default=1,
-                            help="ocrmypdf --optimize for split-paddle; use the level "
-                                 "pdf-auto.sh reports for the split shell workflows")
     commands.add_parser("score")
     args = parser.parse_args(argv)
     {"prepare": prepare, "recognize": recognize, "overlay": overlay, "run": run,

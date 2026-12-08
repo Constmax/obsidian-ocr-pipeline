@@ -8,7 +8,7 @@
   },
   "stage1": {
     "shortPages": {
-      "command": "column_tools.py verify-pages",
+      "command": "verify_pages.py",
       "minChars": 50,
       "pages": ["Erste Seite mit genug Text, um den B5-Mindestwert zu erreichen.", "short", "Erste Seite mit genug Text, um den B5-Mindestwert zu erreichen.", ""],
       "stderr": [

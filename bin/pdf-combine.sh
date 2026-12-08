@@ -21,9 +21,6 @@ Options:
    --dpi N                         Downscale target (Default: $DEFAULT_DPI, 0 = off)
    --jobs N                        Parallel OCR workers (Default: by RAM, 1–4)
    --force-ocr                     Force OCR even if text layer exists
-   --split-columns                 Detect two-column pages, split + re-merge
-   --split-columns-all             Like --split-columns, but split ALL pages (no auto-detect)
-   --keep-split                    Suppress re-merge (keep half-pages)
    --no-quality-gate               Disable quality check + auto-retry
    --min-average-chars N           Quality check: minimum characters per page on average (default 200)
 EOF
@@ -45,7 +42,7 @@ fi
 
 OUTPUT_FILE="${INPUT_DIR}/${OUTPUT_NAME}.pdf"
 
-# Common options (--engine, --paddle-mode, --dpi, --jobs, split flags, --no-quality-gate)
+# Common options (--engine, --paddle-mode, --dpi, --jobs, --no-quality-gate)
 # are parsed and validated by parse_common_option in pdf-lib.sh.
 FORCE_OCR=false
 while [ $# -gt 0 ]; do

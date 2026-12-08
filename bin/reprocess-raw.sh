@@ -13,8 +13,8 @@
 # atomic rename. On failure the source remains unchanged; the failed result is
 # saved alongside for inspection (<name>_FAILED_*.pdf). --in-place does the
 # same but writes nothing on failure or cancellation (the plugin's mode). It
-# only adds a text layer (pdf-combine --text-only: no Ghostscript, deskew,
-# optimization or column split), refuses a PDF whose pages all have text, and
+# only adds a text layer (pdf-combine --text-only: no Ghostscript, deskew or
+# optimization), refuses a PDF whose pages all have text, and
 # with --keep-original leaves the replaced file under that name.
 #
 # With --output the source is never written. The result is published under
@@ -78,7 +78,7 @@ Options:
                         does, and refuse a PDF whose pages all have text.
    --in-place           Add a text layer to the source and keep its pages
                         as they are (no downscaling, MediaBox fix, rotation,
-                        deskew, optimization or column split). On failure nothing is
+                        deskew or optimization). On failure nothing is
                         written (no _FAILED_ file); the source stays
                         unchanged if it was modified while OCR ran. Refused
                         when every page already has text.
@@ -93,10 +93,10 @@ Options:
 exits: 0 usable, 4 not usable (reason on stderr). No file is read or written.
 
 All other flags are passed through 1:1 to pdf-combine
-(e.g. --engine, --split-columns, --force-ocr, --dpi).
+(e.g. --engine, --force-ocr, --dpi).
 
 Examples:
-   $(basename "$0") "raw/StR/Rep-Faelle/strafrecht-fall-01.pdf" --force-ocr --split-columns
+   $(basename "$0") "raw/StR/Rep-Faelle/strafrecht-fall-01.pdf" --force-ocr
    $(basename "$0") casebook.pdf --output casebook-ocr.pdf --engine tesseract
 EOF
     exit 1
@@ -159,7 +159,7 @@ if [ -n "$TEXT_ONLY_BY" ]; then
     # Each of these makes Ghostscript or OCRmyPDF rewrite the pages (#180).
     for arg in ${COMBINE_ARGS[@]+"${COMBINE_ARGS[@]}"}; do
         case "$arg" in
-            --split-columns|--split-columns-all|--keep-split|--force-ocr|--dpi)
+            --force-ocr|--dpi)
                 usage_error "$TEXT_ONLY_BY adds only a text layer: $arg is not allowed" ;;
         esac
     done
@@ -229,7 +229,7 @@ fi
 
 # OCRmyPDF skips a page that has any text, so there would be nothing to add.
 if [ -n "$TEXT_ONLY_BY" ] \
-    && "$PYTHON_BIN" "$SCRIPT_DIR/column_tools.py" verify-pages "$SRC_ABS" --min-chars 1 >/dev/null 2>&1; then
+    && "$PYTHON_BIN" "$SCRIPT_DIR/verify_pages.py" "$SRC_ABS" --min-chars 1 >/dev/null 2>&1; then
     echo "❌ Every page already has a text layer, nothing to add: $SRC_ABS"; exit 1
 fi
 
@@ -371,12 +371,12 @@ if [ -z "$PYTHON_BIN" ]; then
     reject_result noverify
 fi
 
-VERIFY_ARGS=(verify-pages "$OUT" --min-chars "$MIN_CHARS")
+VERIFY_ARGS=("$OUT" --min-chars "$MIN_CHARS")
 if [ -n "$ALLOW_PAGES" ]; then
     VERIFY_ARGS+=(--allow-pages "$ALLOW_PAGES")
 fi
 
-if ! "$PYTHON_BIN" "$SCRIPT_DIR/column_tools.py" "${VERIFY_ARGS[@]}"; then
+if ! "$PYTHON_BIN" "$SCRIPT_DIR/verify_pages.py" "${VERIFY_ARGS[@]}"; then
     echo "❌ B5 gate failed (see pages above) — $SRC_ABS remains unchanged"
     if [ -z "$DEST" ]; then
         echo "   Provide --allow-pages for known pages without body text"

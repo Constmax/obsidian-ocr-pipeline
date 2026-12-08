@@ -289,53 +289,20 @@ def test_truth_file_validation(tmp_path):
 # ── Gate ───────────────────────────────────────────────────────────────────
 
 
-def summary(**values):
-    return {"full_width_misplaced": 0, "full_width_duplicated": 0, "full_width_unmatched": 0,
-            "interleaved_pages": 0, **values}
-
-
-def test_gate_supports_unsplit_within_one_point_of_the_best_split_baseline():
-    summaries = {"split-apple": summary(median=0.97), "split-tesseract": summary(median=0.95),
-                 "unsplit-paddle": summary(median=0.961)}
-    assert ro.decide(summaries, {}) == ("unsplit is supported", [])
-
-
-@pytest.mark.parametrize("overrides, checks, reason", [
-    (dict(median=0.95), {}, "more than one point below the split baseline 97.0%"),
-    (dict(full_width_misplaced=1), {}, "1 full-width lines misplaced"),
-    (dict(full_width_unmatched=2), {}, "2 full-width lines not found"),
-    (dict(interleaved_pages=1), {}, "columns interleaved on 1 pages"),
-    ({}, {"unsplit-paddle": {"t01": ["B5: fewer than 50 characters"]}}, "page checks failed"),
-])
-def test_gate_keeps_split_mode_on_any_failure(overrides, checks, reason):
-    summaries = {"split-apple": summary(median=0.97),
-                 "unsplit-paddle": summary(**{"median": 0.97, **overrides})}
-    decision, reasons = ro.decide(summaries, checks)
-    assert decision == "keep split mode"
-    assert any(reason in r for r in reasons)
-
-
-def test_gate_without_measurements_keeps_split_mode():
-    assert ro.decide({"unsplit-paddle": summary(median=0.99)}, {})[0] == "keep split mode"
-
-
 def test_default_run_leaves_out_the_apple_vision_workflow(tmp_path, monkeypatch):
     started = []
     monkeypatch.setattr(ro, "load_truth", lambda path: [{"id": "p1"}])
     monkeypatch.setattr(ro, "_pages_dir", lambda args: tmp_path)
-    monkeypatch.setattr(ro, "_run_paddle", lambda args, name, *rest: started.append(name))
     monkeypatch.setattr(ro, "_run_plugin", lambda args, name, *rest: started.append(name))
-    monkeypatch.setattr(ro.subprocess, "run", lambda command, **kwargs: None)
-    args = ro.argparse.Namespace(truth=None, run_dir=tmp_path, workflows=[], optimize=1)
+    args = ro.argparse.Namespace(truth=None, run_dir=tmp_path, workflows=[])
 
     ro.run(args)
-    assert "unsplit-paddle-fast" in ro.WORKFLOWS
-    assert set(ro.DEFAULT_WORKFLOWS) == set(ro.WORKFLOWS) - {"unsplit-paddle-fast"}
-    assert started == ["unsplit-apple", "unsplit-tesseract", "split-paddle", "unsplit-paddle"]
-    assert not (tmp_path / "runs" / "unsplit-paddle-fast").exists()
+    assert set(ro.DEFAULT_WORKFLOWS) == set(ro.WORKFLOWS) - {"paddle-fast"}
+    assert started == ["apple", "tesseract", "paddle"]
+    assert not (tmp_path / "runs" / "paddle-fast").exists()
 
 
-def test_unsplit_workflows_run_the_plugin_command_line(tmp_path, monkeypatch):
+def test_workflows_run_the_plugin_command_line(tmp_path, monkeypatch):
     """#269: what the plugin runs, so no rotation or deskew."""
     calls = []
     monkeypatch.setattr(ro.subprocess, "run", lambda command, **kwargs: calls.append(command))
@@ -343,8 +310,7 @@ def test_unsplit_workflows_run_the_plugin_command_line(tmp_path, monkeypatch):
     (tmp_path / "runs").mkdir()
     source = tmp_path / "t01.pdf"
 
-    ro._run_plugin(args, "unsplit-paddle-fast", ro.PLUGIN_WORKFLOWS["unsplit-paddle-fast"],
-                   source, tmp_path / "runs")
+    ro._run_plugin(args, "paddle-fast", ro.WORKFLOWS["paddle-fast"], source, tmp_path / "runs")
 
     [command] = calls
     assert command[1:] == [str(ro.REPROCESS_RAW), str(source), "--output",

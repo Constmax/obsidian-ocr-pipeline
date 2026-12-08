@@ -1,8 +1,8 @@
 # bin/AGENTS.md
 
 Stage 1: searchable PDFs via ocrmypdf. Before changing anything here, read
-`skill/SKILL.md`: it holds hard-earned quirks (`pdftotext -raw` for
-split-merged pages, leptonica rewriting `/tmp` paths on macOS).
+`skill/SKILL.md`: it holds hard-earned quirks (leptonica rewriting `/tmp`
+paths on macOS).
 
 ## Plugin path
 
@@ -12,24 +12,24 @@ engine the user chose (`plugin/src/ocr-settings.ts`), or `reprocess-raw
 --output <copy> --text-only` when the setting Save result asks for a copy.
 `--in-place` and `--text-only` pass
 `pdf-combine --text-only`: no `fix_mediabox`, no `gs_downscale`, no rotation or deskew,
-`--optimize 0`, no column split (#180). Every reprocess-raw run also passes
+`--optimize 0` (#180). Every reprocess-raw run also passes
 `--min-average-chars 1`: its B5 gate checks every page, so the quality
 gate's average of 200 no longer fails slide decks (#218). `auto` (the plugin default) uses
 PaddleOCR fast when it is ready (#198). A change reaches the user only through
-these flags and the engines; the split, `--dpi` and `--force-ocr` paths are
+these flags and the engines; the `--dpi` and `--force-ocr` paths are
 shell-only.
 
 ## Pipeline
 
 - `pdf-lib.sh` holds the shared library; `pdf-auto`, `pdf-combine`,
   `pdf-workflow` and `reprocess-raw` only find and group inputs.
-- The merge → MediaBox fix → downscale → split → OCR / quality gate →
-  re-merge → publish sequence exists once, in `run_pdf_pipeline`. Change the
+- The merge → MediaBox fix → downscale → OCR / quality gate → publish
+  sequence exists once, in `run_pdf_pipeline`. Change the
   sequence there and pin it in `bin/test/test_pipeline.py`.
 - `--engine auto|apple|tesseract|paddle` is resolved once by `resolve_engine`
   into `RESOLVED_ENGINE`; OCR arguments and the fallback matrix derive from
   that one value.
-- The B5 gate (per-page character floor, `column_tools.py verify-pages`)
+- The B5 gate (per-page character floor, `verify_pages.py`)
   exists because of `docs/BUGREPORT-2026-07-06-split-merge.md`.
 - `bin/test` holds behavioral tests with stubbed tools on `PATH`; only
   `test_hocr_text_layer_order.py`, `test_existing_text_layer.py` and

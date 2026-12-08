@@ -128,11 +128,10 @@ Was die Pipeline über nacktes `ocrmypdf` hinaus tut:
 - **MediaBox-Korrektur** — Hemmer-PDFs kommen mit 72-PPI-Seitengeometrie; ohne
   Korrektur rastert Ghostscript bei 300 DPI 140-Megapixel-Seiten.
 - **Downscaling vor OCR** — hält den RAM-Bedarf unter der macOS-OOM-Grenze.
-- **Spaltentrennung** (`--split-columns`) — zweispaltige Skriptseiten werden
-  erkannt, in Halbseiten geschnitten, einzeln OCR-t und wieder zusammengesetzt.
-  Ohne das vermischt jede Engine die Spalten im Textlayer. Die Erkennung sitzt
-  in `bin/column_tools.py`; die Schwellwerte sind an 14 handgeprüften Seiten
-  kalibriert (Begründung in [bench/ERGEBNIS.md](bench/ERGEBNIS.md)).
+- **Lesereihenfolge** — PaddleOCR fast ordnet zweispaltige Seiten aus der
+  Zeilengeometrie (`ocrmypdf_paddle/`, gemessen in
+  [bench/ERGEBNIS.md](bench/ERGEBNIS.md)). Die frühere Spaltentrennung
+  (`--split-columns`) war messbar schlechter und ist entfernt (#270).
 - **Quality-Gate mit Auto-Retry** — misst das Ergebnis und läuft bei schlechtem
   Ausgang automatisch mit der anderen Engine nochmal.
 - **B5-Gate** in `reprocess-raw` — überschreibt das Original nur, wenn
@@ -150,11 +149,11 @@ Warum das B5-Gate existiert: [docs/BUGREPORT-2026-07-06-split-merge.md](docs/BUG
 # Ordner mit Scans batch-verarbeiten, Originale archivieren
 pdf-auto ~/scans --cleanup --engine tesseract
 
-# Zweispaltiges Skript sauber durch die Pipeline
-pdf-combine ~/scans/skript skript-arbeitsrecht --split-columns
+# Mehrere PDFs zu einem durchsuchbaren Skript
+pdf-combine ~/scans/skript skript-arbeitsrecht
 
 # Bestehende Datei neu verarbeiten, nur bei bestandenem Gate überschreiben
-reprocess-raw "raw/StR/Rep-Faelle/fall-01.pdf" --force-ocr --split-columns
+reprocess-raw "raw/StR/Rep-Faelle/fall-01.pdf" --force-ocr
 ```
 
 Komplette Flag-Referenz: [docs/scripts-detail.md](docs/scripts-detail.md).
@@ -169,7 +168,6 @@ sonst Tesseract. Das Plugin macht es genauso.
 |---|---|---|
 | Normalfall, auch zweispaltig | `auto` (= `paddle` fast) | im Stufe-1-Benchmark übernommen (#71), hält zwei Spalten in Lesereihenfolge |
 | Fließtext, Urteile, saubere Scans | `apple` | schnell, exzellente Umlaute |
-| Zweispaltig, ohne PaddleOCR (Hemmer, Kaiser) | `tesseract` + `--split-columns` | Vision allein verliert die Spaltenstruktur |
 | Handschriftliche Notizen | `apple` | Vision liest Handschrift, Tesseract nicht |
 | Tabellen mit Gitternetz | `tesseract` | PSM 1 erkennt Zellstruktur besser |
 
@@ -217,7 +215,7 @@ pdftotext) gehört dagegen dazu. Troubleshooting:
 ### Repo-Aufbau
 
 ```
-bin/             Stufe 1 — pdf-lib.sh + 4 CLIs + column_tools.py
+bin/             Stufe 1 — pdf-lib.sh + 4 CLIs + verify_pages.py (B5-Gate)
 ocrmypdf_paddle/ Stufe 1 — OCRmyPDF-Engine-Plugin mit PaddleOCR (RapidOCR),
                  von setup.sh über install-paddle.sh installiert
 plugin/          Stufe 3 — Obsidian-Plugin „OCR Text Layer“ (TypeScript)

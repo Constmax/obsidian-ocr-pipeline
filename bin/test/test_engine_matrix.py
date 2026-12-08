@@ -3,12 +3,12 @@
 One resolved engine (apple, tesseract or paddle) decides the OCR arguments
 and the retry chain in ocr_with_retry:
 
-- Apple Vision fails   → Tesseract → Tesseract with column split
-- Tesseract fails      → Tesseract with column split → Apple Vision
+- Apple Vision fails   → Tesseract
+- Tesseract fails      → Apple Vision
 - PaddleOCR fails      → Apple Vision → Tesseract (Tesseract alone without
-                         Apple Vision); never an implicit column split
+                         Apple Vision)
 
-`auto` uses PaddleOCR fast when it is ready and no split is requested (#198).
+`auto` uses PaddleOCR fast when it is ready (#198).
 
 Every fallback is printed on stderr with its reason and named in the
 summary. The toolchain is the stubbed one of test_pipeline.py; the ocrmypdf
@@ -16,7 +16,6 @@ stub answers per engine (`apple(...)`, `ocr(...)`, `paddle(...)`).
 
 Run with: python3 -m pytest bin/test -q
 """
-from pathlib import Path
 
 import pytest
 
@@ -27,7 +26,7 @@ pytestmark = pytest.mark.slow  # end-to-end runs; `make test-fast` skips them
 
 
 def _engines(box):
-    """Engine of every OCR call, `+split` when it read split halves."""
+    """Engine of every OCR call."""
     sequence = []
     for call in _ocr_calls(box):
         words = call.split()
@@ -36,8 +35,6 @@ def _engines(box):
             engine = "apple"
         elif "ocrmypdf_paddle" in words:
             engine = "paddle"
-        if "split" in Path(words[-2]).name:
-            engine += "+split"
         sequence.append(engine)
     return sequence
 
@@ -88,14 +85,6 @@ def test_auto_passes_over_an_unready_paddle_and_says_why(box):
     assert "PaddleOCR fast is not ready" in result.stderr
     assert "Apple Vision needs macOS 13" in result.stderr
 
-
-def test_auto_with_a_split_request_keeps_apple(box):
-    """PaddleOCR would ignore the split (#153), so auto honours the request."""
-    result = _combine(box, "--engine", "auto", "--split-columns", apple="1", paddle="1")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert _engines(box) == ["apple+split"]
-    assert "ignoring" not in result.stderr
 
 
 def test_auto_paddle_falls_back_to_apple(box):
@@ -189,20 +178,13 @@ def test_paddle_mode_usage_errors(box, script, positional, options, message):
 # ── Fallback matrix ────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("engine,apple,bad,sequence,output", [
-    # Apple Vision fails → Tesseract, then Tesseract with column split.
     ("apple", "1", "apple(a)", ["apple", "tesseract"], "ocr(a)"),
-    ("apple", "1", "apple(a) ocr(a)",
-     ["apple", "tesseract", "tesseract+split"], "merged(ocr(split(a)))"),
-    # Tesseract fails → column split first, then Apple Vision.
-    ("tesseract", "1", "ocr(a)", ["tesseract", "tesseract+split"], "merged(ocr(split(a)))"),
-    ("tesseract", "1", "ocr(a) ocr(split(a))",
-     ["tesseract", "tesseract+split", "apple"], "apple(a)"),
+    ("tesseract", "1", "ocr(a)", ["tesseract", "apple"], "apple(a)"),
     # PaddleOCR fails → Apple Vision if installed, then Tesseract (#198).
     ("paddle", "1", "paddle(a)", ["paddle", "apple"], "apple(a)"),
     ("paddle", "1", "paddle(a) apple(a)", ["paddle", "apple", "tesseract"], "ocr(a)"),
     ("paddle", "", "paddle(a)", ["paddle", "tesseract"], "ocr(a)"),
-], ids=["apple>tesseract", "apple>tesseract>split", "tesseract>split",
-        "tesseract>split>apple", "paddle>apple", "paddle>apple>tesseract",
+], ids=["apple>tesseract", "tesseract>apple", "paddle>apple", "paddle>apple>tesseract",
         "paddle>tesseract"])
 def test_fallback_chain(box, engine, apple, bad, sequence, output):
     result = _combine(box, "--engine", engine, apple=apple, paddle="1", bad_text=bad)
@@ -215,13 +197,13 @@ def test_fallback_chain(box, engine, apple, bad, sequence, output):
 @pytest.mark.parametrize("engine,bad,flags,fallbacks", [
     ("apple", "apple(a)", [], 1),
     ("paddle", "paddle(a) apple(a)", [], 2),
-    ("tesseract", "ocr(a) ocr(split(a))", [], 2),
+    ("tesseract", "ocr(a)", [], 1),
     ("apple", "apple(a)", ["--force-ocr"], 1),
     ("paddle", "paddle(a) apple(a)", ["--force-ocr"], 2),
-    ("tesseract", "ocr(a) ocr(split(a))", ["--force-ocr"], 2),
-], ids=["apple>tesseract", "paddle>apple>tesseract", "tesseract>split>apple",
+    ("tesseract", "ocr(a)", ["--force-ocr"], 1),
+], ids=["apple>tesseract", "paddle>apple>tesseract", "tesseract>apple",
         "apple>tesseract, forced", "paddle>apple>tesseract, forced",
-        "tesseract>split>apple, forced"])
+        "tesseract>apple, forced"])
 def test_fallback_keeps_the_text_handling_of_the_first_attempt(box, engine, bad, flags, fallbacks):
     """#215: every attempt reads the pre-OCR input, so a fallback has no earlier
     text layer to clear; --force-ocr would rasterize born-digital pages."""
@@ -236,49 +218,15 @@ def test_fallback_keeps_the_text_handling_of_the_first_attempt(box, engine, bad,
         assert ("--skip-text" in words) == (not flags), call
 
 
-def test_paddle_never_adds_a_split_retry(box):
-    result = _combine(box, "--engine", "paddle", paddle="1", bad_text="paddle(a) ocr(a)")
+
+
+
+
+def test_tesseract_without_apple_has_no_fallback(box):
+    result = _combine(box, "--engine", "tesseract", bad_text="ocr(a)")
 
     assert result.returncode == 1, result.stdout
-    assert _engines(box) == ["paddle", "tesseract"]
-    assert box.calls("column_tools split") == []
-    assert box.files() == {"a.pdf": "a"}
-
-
-@pytest.mark.parametrize("flag", ["--split-columns", "--split-columns-all"])
-def test_paddle_ignores_an_explicit_split(box, flag):
-    """#153: split mode loses words and order with PaddleOCR (bench Nachtrag 26)."""
-    result = _combine(box, "--engine", "paddle", flag, paddle="1")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert _engines(box) == ["paddle"]
-    assert box.files()["out.pdf"] == "paddle(a)"
-    assert box.calls("column_tools split") == []
-    assert f"PaddleOCR reads whole pages; ignoring {flag}" in result.stderr
-
-
-def test_paddle_fallback_reads_whole_pages_too(box):
-    result = _combine(box, "--engine", "paddle", "--split-columns",
-                      apple="1", paddle="1", bad_text="paddle(a)")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert _engines(box) == ["paddle", "apple"]
-    assert box.files()["out.pdf"] == "apple(a)"
-
-
-def test_other_engines_keep_an_explicit_split(box):
-    result = _combine(box, "--engine", "apple", "--split-columns", apple="1")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert _engines(box) == ["apple+split"]
-    assert "ignoring" not in result.stderr
-
-
-def test_tesseract_without_apple_ends_after_the_split_retry(box):
-    result = _combine(box, "--engine", "tesseract", bad_text="ocr(a) ocr(split(a))")
-
-    assert result.returncode == 1, result.stdout
-    assert _engines(box) == ["tesseract", "tesseract+split"]
+    assert _engines(box) == ["tesseract"]
     assert "No fallback engine: Apple Vision is not installed" in result.stderr
 
 
@@ -295,12 +243,6 @@ def test_fallback_is_reported_with_its_reason(box, fake, reason):
     assert f"🔄 Fallback: PaddleOCR fast → Apple Vision ({reason})" in result.stderr
     assert _engine_line(result) == f"Apple Vision (fallback from PaddleOCR fast: {reason})"
 
-
-def test_split_retry_is_named_in_the_summary(box):
-    result = _combine(box, "--engine", "tesseract", bad_text="ocr(a)")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert _engine_line(result) == "Tesseract (manual), column split retry"
 
 
 def test_auto_reports_fallbacks_per_group_and_in_total(box):

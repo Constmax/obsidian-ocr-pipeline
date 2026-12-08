@@ -419,7 +419,7 @@ export interface TextLayerResult extends CliResult {
 }
 
 /**
- * column_tools.py verify-pages: "🗑️  Page 3: only 5 characters (min: 50)".
+ * verify_pages.py: "🗑️  Page 3: only 5 characters (min: 50)".
  * Stage 1 has no structured channel; the exact line is pinned in
  * contracts/cli-contract.json and checked against the real script (Issue #55).
  */

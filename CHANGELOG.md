@@ -16,6 +16,15 @@ plugin folder.
   accurate is measured on real pages; `SETUP_PADDLE=1` installs it to measure.
   Windows still stops with a message.
 
+### Removed
+
+- The column split: `--split-columns`, `--split-columns-all`, `--keep-split`
+  and the automatic split retry of the quality gate. It was measured worse
+  than unsplit OCR (`bench/ERGEBNIS.md`, Nachtrag 26), and the plugin never
+  used it. The fallback chains are now Apple Vision → Tesseract and
+  Tesseract → Apple Vision. The B5 gate moved from `column_tools.py
+  verify-pages` to `verify_pages.py` (#270).
+
 ### Fixed
 
 - The Stage-1 CLIs no longer abort on Linux before OCR: the RAM-based jobs

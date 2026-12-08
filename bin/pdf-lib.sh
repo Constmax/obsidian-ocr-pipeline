@@ -11,7 +11,6 @@
 #   - Common option parsing
 #   - Dependency + engine detection
 #   - Ghostscript downscaling (Bicubic)
-#   - Two-column page splitting (CropBox)
 #   - OCR args construction
 #   - Post-OCR quality gate with auto-retry
 #   - run_pdf_pipeline: the merge-to-OCR sequence all three CLIs share
@@ -50,12 +49,7 @@ JOBS=$DEFAULT_JOBS
 JOBS_SET=false            # true once --jobs was given (even with the default value)
 NO_QUALITY_GATE=false     # --no-quality-gate flag
 MIN_AVERAGE_CHARS=200     # --min-average-chars: the gate's floor for characters per page on average
-SPLIT_COLUMNS=false       # --split-columns flag
-SPLIT_ALL_PAGES=false     # --split-columns-all flag (force --all instead of per-page --auto)
-KEEP_SPLIT=false          # --keep-split flag (suppress merge)
 TEXT_ONLY=false           # --text-only flag: add a text layer, keep the pages (reprocess-raw --in-place)
-SPLIT_MAP=""              # Path to split_map.json (set by split_two_column_pdf)
-PYTHON_BIN=""             # Python with pikepdf (set by lib_init)
 PIPELINE_PAGES=""         # Page count of the merged input (set by run_pdf_pipeline)
 
 # ════════════════════════════════════════════════════════════
@@ -120,9 +114,6 @@ parse_common_option() {
             fi
             JOBS=$((10#$2)); JOBS_SET=true
             OPTION_SHIFT=2 ;;
-        --split-columns)     SPLIT_COLUMNS=true ;;
-        --split-columns-all) SPLIT_COLUMNS=true; SPLIT_ALL_PAGES=true ;;
-        --keep-split)        KEEP_SPLIT=true ;;
         --text-only)         TEXT_ONLY=true ;;
         --no-quality-gate)   NO_QUALITY_GATE=true ;;
         --min-average-chars)
@@ -166,7 +157,7 @@ check_ocr_tools() {
 }
 
 # find_pikepdf_python
-# Prints the Python that imports pikepdf (for column_tools.py): the ocrmypdf
+# Prints the Python that imports pikepdf (for verify_pages.py): the ocrmypdf
 # venv's, else python3. Returns 1 when neither does.
 find_pikepdf_python() {
     local candidate
@@ -215,10 +206,8 @@ detect_paddle_ocr() {
 
 # probe_auto_paddle
 # Under `auto`, probes PaddleOCR in fast mode, the mode the Stage-1 benchmark
-# retained (#71, #198). A column split request keeps the Apple/Tesseract
-# policy: PaddleOCR reads whole pages and would ignore it (#153).
+# retained (#71, #198).
 probe_auto_paddle() {
-    [ "$SPLIT_COLUMNS" = true ] && return 0
     PADDLE_MODE=fast
     detect_paddle_ocr
     if [ -n "$PADDLE_PROBLEM" ]; then
@@ -461,101 +450,23 @@ gs_downscale() {
 # Deskews all pages of a PDF using ocrmypdf with a 0-second OCR timeout.
 # This performs image deskewing but skips embedding a text layer.
 
-# split_two_column_pdf <input.pdf> <output.pdf>
-# Splits pages vertically via column_tools.py.
-# Default: --auto (per-page detection — only genuinely two-column pages
-# are split; single-column pages in a mixed document pass through
-# untouched). Set SPLIT_ALL_PAGES=true (via --split-columns-all) to force
-# every page through the splitter, as an override if detection misfires.
-# Writes split_map.json to $SPLIT_MAP for later reassembly.
-# Returns 1 unless both the split PDF and its map were written. There is
-# deliberately no fallback: halves without a map cannot be merged back and
-# would silently double the page count (issue #47). lib_init already refuses
-# --split-columns without pikepdf; this guard covers the internal retry.
-split_two_column_pdf() {
-    local input="$1" output="$2"
-    SPLIT_MAP="${input%.pdf}_split_map.json"
-
-    if [ -z "$PYTHON_BIN" ] || [ ! -f "$SCRIPT_DIR/column_tools.py" ]; then
-        echo "   ❌ Column split requires pikepdf and column_tools.py" >&2
-        SPLIT_MAP=""
-        return 1
-    fi
-
-    local mode_flag="--auto"
-    if [ "$SPLIT_ALL_PAGES" = true ]; then
-        mode_flag="--all"
-    fi
-    # A stale map from an earlier group must not pass for this split's map.
-    rm -f "$output" "$SPLIT_MAP"
-    # Guarded: report a failing split instead of dying silently under `set -e`.
-    if "$PYTHON_BIN" "$SCRIPT_DIR/column_tools.py" split "$input" "$output" \
-        --map "$SPLIT_MAP" "$mode_flag" 2>&1 \
-        && [ -f "$output" ] && [ -f "$SPLIT_MAP" ]; then
-        return 0
-    fi
-    echo "   ❌ column_tools.py split failed" >&2
-    rm -f "$output" "$SPLIT_MAP"
-    SPLIT_MAP=""
-    return 1
-}
-
-# merge_split_pdf <ocr.pdf> <output.pdf>
-# Reassembles half-page pairs back to original full-page format.
-# Uses the split_map.json from split_two_column_pdf.
-# With --keep-split the split version is copied through on purpose.
-# Otherwise returns 1 if the merge cannot run or fails — never falls back to
-# the split version, which would silently double the page count (issue #47).
-merge_split_pdf() {
-    local input="$1" output="$2"
-
-    if [ "$KEEP_SPLIT" = true ]; then
-        echo "   ⏭️  Re-merge skipped (--keep-split)"
-        [ "$input" != "$output" ] && cp "$input" "$output"
-        return 0
-    fi
-
-    if [ -z "$SPLIT_MAP" ] || [ ! -f "$SPLIT_MAP" ]; then
-        echo "   ❌ Re-merge impossible: split map missing" >&2
-        return 1
-    fi
-    if [ -z "$PYTHON_BIN" ] || [ ! -f "$SCRIPT_DIR/column_tools.py" ]; then
-        echo "   ❌ Re-merge requires pikepdf and column_tools.py" >&2
-        return 1
-    fi
-
-    # Guarded: a failing merge (corrupt map, unreadable input) must be
-    # reported to the caller, not kill it silently under `set -e`.
-    if "$PYTHON_BIN" "$SCRIPT_DIR/column_tools.py" merge "$input" "$output" \
-        --map "$SPLIT_MAP" 2>&1 && [ -f "$output" ]; then
-        return 0
-    fi
-    echo "   ❌ column_tools.py merge failed" >&2
-    rm -f "$output"
-    return 1
-}
-
 # ════════════════════════════════════════════════════════════
 #  OCR EXECUTION
 # ════════════════════════════════════════════════════════════
 
-# build_ocr_args <output_var_name> [--engine E] [--force-ocr] [--clean] [--no-rotate] [--no-deskew]
+# build_ocr_args <output_var_name> [--engine E] [--force-ocr] [--clean]
 # Builds the ocrmypdf argument array for engine E (default RESOLVED_ENGINE).
 # Sets the variable named by $1 to the array of arguments.
 build_ocr_args() {
     local outvar="$1"; shift
     local engine="$RESOLVED_ENGINE"
     local use_clean=false
-    local no_rotate=false
-    local no_deskew=false
     local skip_text="--skip-text"
     while [ $# -gt 0 ]; do
         case "$1" in
             --engine)    engine="$2"; shift 2 ;;
             --force-ocr) skip_text="--force-ocr"; shift ;;
             --clean)     use_clean=true; shift ;;
-            --no-rotate) no_rotate=true; shift ;;
-            --no-deskew) no_deskew=true; shift ;;
             *) shift ;;
         esac
     done
@@ -568,16 +479,9 @@ build_ocr_args() {
         "$skip_text"
         --output-type pdf
     )
-    # --rotate-pages relies on per-page OSD confidence; unreliable on
-    # column halves (own orientation detection is unreliable — see
-    # "confidence too low to rotate" warnings observed on split pages) and
-    # mismatched rotation between the two halves would break the merge.
     # --text-only keeps the pages as they are, /Rotate included (#180).
-    if [ "$no_rotate" = false ] && [ "$TEXT_ONLY" = false ]; then
-        args+=(--rotate-pages)
-    fi
-    if [ "$no_deskew" = false ] && [ "$TEXT_ONLY" = false ]; then
-        args+=(--deskew)
+    if [ "$TEXT_ONLY" = false ]; then
+        args+=(--rotate-pages --deskew)
     fi
     # PaddleOCR runs one OCR job: parallel workers each load the models.
     local jobs="$JOBS"
@@ -636,16 +540,9 @@ quality_check() {
     local pdf="$1" threshold="$MIN_AVERAGE_CHARS"
     local text chars pages chars_per_page
 
-    # -raw: stream order, not Poppler's reconstructed reading order. For
-    # split+merged two-column pages, default-mode pdftotext frequently
-    # interleaves the two columns line-by-line even though the text layer
-    # is geometrically correct — Poppler's column-clustering heuristic
-    # doesn't reliably recognize our reconstructed layout. -raw instead
-    # follows the content-stream emission order, which merge_pdf()
-    # guarantees is left-column-then-right-column (see column_tools.py).
-    # The garbage heuristic below is per-word and order-independent either
-    # way, but -raw is the representative choice for what a human actually
-    # gets when reading these files.
+    # -raw: stream order, the reading order the engine wrote, not Poppler's
+    # reconstructed one. The garbage heuristic below is per-word and
+    # order-independent either way.
     text=$(pdftotext -raw "$pdf" - 2>/dev/null || true)
     # pdftotext ends every page in a form feed, an empty page too: not text.
     chars=$(printf '%s' "$text" | tr -d '\f' | wc -c | tr -d ' ')
@@ -665,15 +562,6 @@ quality_check() {
         return 1
     fi
     echo "   📊 Quality: $chars_per_page chars/page ✓"
-
-    # ── Metric 1.5: Split-specific text loss check ──
-    if [ -n "$SPLIT_MAP" ] && [ -f "$SPLIT_MAP" ] && [ -n "$PYTHON_BIN" ] && [ -f "$SCRIPT_DIR/column_tools.py" ]; then
-        if ! "$PYTHON_BIN" "$SCRIPT_DIR/column_tools.py" verify "$pdf" --map "$SPLIT_MAP"; then
-            echo "   🗑️  Quality-FAIL: One-sided text loss on split page detected"
-            QUALITY_FAIL_REASON="one column of a split page lost its text"
-            return 1
-        fi
-    fi
 
     # ── Metric 2: garbage heuristic ──
     _garbage_heuristic "$text" "$pdf"
@@ -773,66 +661,13 @@ _ocr_attempt() {
     return 1
 }
 
-# _split_retry <input.pdf> <output.pdf> <args_array_name> <scratch_dir>
-# Internal: OCR the input split into column halves with the given args and
-# re-merge them. Skipped (return 1) when columns are split anyway, with
-# --no-split, or without pikepdf: halves without a split map cannot be merged
-# back. Writes <output.pdf> only as a merged result that passed the gate.
-_split_retry() {
-    local input="$1" output="$2" args_name="$3" scratch_dir="$4"
-    # The split re-renders every page with Ghostscript (#180).
-    if [ "$SPLIT_COLUMNS" = true ] || [ "$no_split" = true ] || [ -z "$PYTHON_BIN" ] \
-        || [ "$TEXT_ONLY" = true ]; then
-        return 1
-    fi
-    echo "   🔄 Retry with --split-columns..."
-    local split_pdf="$scratch_dir/ocr_retry_split.pdf"
-    local split_ocr="$scratch_dir/ocr_retry_split_ocr.pdf"
-    local merged_tmp="$scratch_dir/ocr_retry_merged.pdf"
-    local saved_split_map=$SPLIT_MAP
-
-    # Strip --rotate-pages and --deskew from the caller's args (unreliable
-    # per-half orientation detection would break the merge below, and deskew
-    # was already done pre-split) without assuming which other flags it built in.
-    local split_args=() _orig_arg
-    eval "_orig_args=(\"\${${args_name}[@]}\")"
-    # _orig_args was assigned via eval string (pass-by-name, bash 3.2).
-    # shellcheck disable=SC2154
-    for _orig_arg in "${_orig_args[@]}"; do
-        [ "$_orig_arg" = "--rotate-pages" ] && continue
-        [ "$_orig_arg" = "--deskew" ] && continue
-        split_args+=("$_orig_arg")
-    done
-
-    local ok=false
-    if ! split_two_column_pdf "$input" "$split_pdf"; then
-        echo "   ❌ Column split failed"
-    elif _ocr_attempt "$split_pdf" "$split_ocr" split_args; then
-        # Reassemble the halves before handing the result off — otherwise
-        # this internal retry silently doubles the page count, exactly like
-        # the bug that corrupted several files in raw/. Unmergeable halves
-        # are discarded, never handed off.
-        if merge_split_pdf "$split_ocr" "$merged_tmp"; then
-            mv "$merged_tmp" "$output"
-            ok=true
-        fi
-    fi
-    rm -f "$split_pdf" "$split_ocr" "$merged_tmp"
-    # A failed split retry must not leave its map behind: metric 1.5 in
-    # quality_check would verify the next, unsplit attempt against it and
-    # report a spurious page-count mismatch.
-    [ "$ok" = true ] && return 0
-    SPLIT_MAP=$saved_split_map
-    return 1
-}
-
-# ocr_with_retry <pre_ocr.pdf> <output.pdf> <args_array_name> [--no-split]
+# ocr_with_retry <pre_ocr.pdf> <output.pdf> <args_array_name>
 # Runs OCR with RESOLVED_ENGINE, checks quality and walks the fallback
 # matrix on failure (issue #70):
-#   Apple Vision → Tesseract → Tesseract with column split
-#   Tesseract    → Tesseract with column split → Apple Vision
+#   Apple Vision → Tesseract
+#   Tesseract    → Apple Vision
 #   PaddleOCR    → Apple Vision → Tesseract (Tesseract alone without Apple
-#                  Vision); no column split
+#                  Vision)
 # An engine switch rebuilds the args with the first attempt's text handling:
 # every attempt reads <pre_ocr.pdf>, never an earlier result, so there is no
 # earlier text layer to clear, and --force-ocr would rasterize born-digital
@@ -850,9 +685,6 @@ _split_retry() {
 # as an input on the next run.
 ocr_with_retry() {
     local input="$1" output="$2" args_name="$3"
-    # Read by _split_retry (bash locals are dynamically scoped).
-    local no_split=false
-    [ "${4:-}" = "--no-split" ] && no_split=true
 
     local scratch_dir="${WORK_DIR:-}"
     local own_scratch_dir=false
@@ -878,9 +710,6 @@ ocr_with_retry() {
     echo "   🔤 OCR (attempt 1): $ENGINE_DESC"
     if _ocr_attempt "$input" "$ocr_tmp" "$args_name"; then
         status=0
-    elif [ "$engine" = tesseract ] && _split_retry "$input" "$ocr_tmp" "$args_name" "$scratch_dir"; then
-        OCR_RESULT_DESC="$ENGINE_DESC, column split retry"
-        status=0
     else
         local fallback from to
         fallback=$(fallback_engine "$engine")
@@ -896,18 +725,8 @@ ocr_with_retry() {
             # (pass-by-name, bash 3.2) — usage is not seen by shellcheck.
             # shellcheck disable=SC2034
             local retry_args=()
-            local retry_flags=(--engine "$fallback" "$text_flag" --clean)
-            if [ "$SPLIT_COLUMNS" = true ]; then
-                retry_flags+=(--no-rotate --no-deskew)
-            fi
-            build_ocr_args retry_args "${retry_flags[@]}"
+            build_ocr_args retry_args --engine "$fallback" "$text_flag" --clean
             if _ocr_attempt "$input" "$ocr_tmp" retry_args; then
-                status=0
-            # Tesseract as a fallback keeps its split retry — except in
-            # PaddleOCR's chain, which never adds an implicit split.
-            elif [ "$fallback" = tesseract ] && [ "$engine" != paddle ] \
-                && _split_retry "$input" "$ocr_tmp" retry_args "$scratch_dir"; then
-                OCR_RESULT_DESC="$OCR_RESULT_DESC, column split retry"
                 status=0
             # PaddleOCR fast reads with Apple Vision too, so its chain ends on
             # Tesseract, whole pages as well (#198).
@@ -946,18 +765,17 @@ ocr_with_retry() {
 # run_pdf_pipeline [--force-ocr] [--no-clean] <output.pdf> <input.pdf>...
 # The one merge-to-OCR sequence of pdf-auto, pdf-combine and pdf-workflow
 # (issue #50): merge the inputs in the given order, fix the MediaBox,
-# downscale, split columns (SPLIT_COLUMNS), OCR with the quality gate
-# (unless NO_QUALITY_GATE), re-merge the halves and publish the result.
+# downscale, OCR with the quality gate (unless NO_QUALITY_GATE) and publish
+# the result.
 # The CLIs only find and group their inputs.
 #
 # Options are the OCR flags that differ between the CLIs: --force-ocr
 # replaces --skip-text, --no-clean leaves out unpaper's --clean.
 #
-# Temporary files: every intermediate, including the split map and the
-# quality gate's retries, lives in one run folder under $WORK_DIR (the
+# Temporary files: every intermediate, including the quality gate's retries, lives in one run folder under $WORK_DIR (the
 # caller's, which its EXIT trap removes on interrupt). The run folder is
 # removed on every return. The result is renamed onto <output.pdf> last, so
-# <output.pdf> is the finished file or absent — never unmerged halves.
+# <output.pdf> is the finished file or absent.
 #
 # Sets PIPELINE_PAGES to the page count of the merged input, and
 # OCR_RESULT_DESC to the engine behind the result (with any fallback, see
@@ -983,8 +801,6 @@ run_pdf_pipeline() {
     }
     _pdf_pipeline_steps "$run_dir" "$output" "$@" || status=1
     rm -rf "$run_dir"
-    # The map was in the run folder; the next run must not verify against it.
-    SPLIT_MAP=""
     [ "$status" -eq 0 ] || rm -f "$output"
     return "$status"
 }
@@ -1027,19 +843,9 @@ _pdf_pipeline_steps() {
         fi
     fi
 
-    # ── Column split ──
-    # --no-rotate/--no-deskew: per-half orientation detection is unreliable
-    # and a rotated half would break the re-merge.
     local flags=()
     if [ "$pipeline_force_ocr" = true ]; then flags+=(--force-ocr); fi
     if [ "$pipeline_clean" = true ]; then flags+=(--clean); fi
-    if [ "$SPLIT_COLUMNS" = true ]; then
-        if ! split_two_column_pdf "$pre_ocr" "$run_dir/split.pdf"; then
-            echo "   ❌ Column split failed — no file written"; return 1
-        fi
-        pre_ocr="$run_dir/split.pdf"
-        flags+=(--no-rotate --no-deskew)
-    fi
 
     # ── OCR with quality gate ──
     # ocr_args is passed by name to build_ocr_args/run_ocr
@@ -1050,14 +856,16 @@ _pdf_pipeline_steps() {
     local result="$run_dir/ocr.pdf"
     if [ "$NO_QUALITY_GATE" = true ]; then
         echo "   🔤 OCR: $ENGINE_DESC"
+        # Read by the CLIs' summaries, which shellcheck does not see here.
+        # shellcheck disable=SC2034
         OCR_RESULT_DESC="$ENGINE_DESC"
         OCR_FALLBACK=false
         if ! run_ocr "$pre_ocr" "$result" ocr_args; then
             echo "   ❌ OCR failed — no file written"; return 1
         fi
     else
-        # WORK_DIR for this call only: the retries' scratch files and split
-        # map land in the run folder, not in the caller's WORK_DIR.
+        # WORK_DIR for this call only: the retries' scratch files land in the
+        # run folder, not in the caller's WORK_DIR.
         # ocr_with_retry returns 1 when no attempt passed the gate.
         if ! WORK_DIR="$run_dir" ocr_with_retry "$pre_ocr" "$result" ocr_args; then
             # The plugin shows the last ❌ line: it names the cause (#217).
@@ -1068,15 +876,6 @@ _pdf_pipeline_steps() {
             fi
             return 1
         fi
-    fi
-
-    # ── Re-merge the halves (merge_split_pdf copies them with --keep-split) ──
-    if [ "$SPLIT_COLUMNS" = true ]; then
-        if ! merge_split_pdf "$result" "$run_dir/remerged.pdf"; then
-            # Handing off the unmerged halves would silently double the page count.
-            echo "   ❌ Re-merge failed — split result discarded, no file written"; return 1
-        fi
-        result="$run_dir/remerged.pdf"
     fi
 
     # ── Publish ──
@@ -1160,17 +959,6 @@ lib_init() {
     # A usage error, so it comes before any check or processing.
     require_paddle_engine_for_mode "$engine"
 
-    # PaddleOCR orders both columns itself; splitting them loses words and
-    # order (#153, bench/ERGEBNIS.md, Nachtrag 26). A fallback engine then
-    # reads whole pages too.
-    if [ "$engine" = paddle ] && [ "$SPLIT_COLUMNS" = true ]; then
-        local split_flag=--split-columns
-        [ "$SPLIT_ALL_PAGES" = true ] && split_flag=--split-columns-all
-        echo "⚠️  PaddleOCR reads whole pages; ignoring $split_flag" >&2
-        SPLIT_COLUMNS=false
-        SPLIT_ALL_PAGES=false
-    fi
-
     echo "🔍 Checking dependencies..."
     check_ocr_tools || exit 1
 
@@ -1182,19 +970,6 @@ lib_init() {
         probe_auto_paddle
     fi
     detect_optimizers
-
-    # ── Python binary with pikepdf (for column_tools.py) ──
-    PYTHON_BIN=$(find_pikepdf_python) || true
-    if [ -z "$PYTHON_BIN" ]; then
-        # Fail before any processing: without pikepdf there is no split map,
-        # and an unmergeable split returns doubled half-pages (issue #47).
-        if [ "$SPLIT_COLUMNS" = true ]; then
-            echo "❌ pikepdf not found — required by --split-columns / --split-columns-all" >&2
-            echo "   Install: ./setup.sh (or pip install pikepdf into the ocrmypdf venv)" >&2
-            exit 1
-        fi
-        echo "   ⚠️  pikepdf not found — automatic column-split retry disabled"
-    fi
 
     if ! resolve_engine "$engine"; then
         exit 1
@@ -1222,9 +997,6 @@ lib_init() {
     # calling script right here (silently) whenever the flag isn't set.
     if [ "$fast" = "true" ]; then
         echo "   🏃 --fast active"
-    fi
-    if [ "$SPLIT_COLUMNS" = true ]; then
-        echo "   📐 --split-columns active (split + re-merge)"
     fi
     if [ "$TEXT_ONLY" = true ]; then
         echo "   📄 --text-only active (pages kept: no downscale, deskew or optimization)"

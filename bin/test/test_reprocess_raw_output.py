@@ -6,7 +6,7 @@ partial PDF, hidden temporary file or `_FAILED_` artifact after failure or
 cancellation. The B5 gate keeps its 50-character floor and exact
 `--allow-pages` exemptions.
 
-pdf-combine, pdfinfo and pdftotext are stubs; the real column_tools.py runs
+pdf-combine, pdfinfo and pdftotext are stubs; the real verify_pages.py runs
 the B5 gate against a fake pikepdf, so the tests need neither ocrmypdf nor
 pikepdf. A fake PDF is plain text with a form feed after each page, which is
 how `pdftotext -raw` separates pages.
@@ -73,7 +73,7 @@ def sb(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     shutil.copy(BIN / "reprocess-raw.sh", bin_dir)
-    shutil.copy(BIN / "column_tools.py", bin_dir)
+    shutil.copy(BIN / "verify_pages.py", bin_dir)
     shutil.copy(BIN / "pdf-lib.sh", bin_dir)
     _write_exe(bin_dir / "pdf-combine.sh", FAKE_COMBINE)
 
@@ -390,7 +390,7 @@ def test_output_text_only_refuses_a_pdf_whose_pages_all_have_text(sb):
 
 
 @pytest.mark.parametrize("flags", [
-    ["--split-columns"], ["--split-columns-all"], ["--keep-split"], ["--force-ocr"], ["--dpi", "300"],
+    ["--force-ocr"], ["--dpi", "300"],
 ])
 def test_output_text_only_rejects_flags_that_rewrite_pages(sb, flags):
     result = _run(sb, "--output", sb.dest, "--text-only", *flags)
@@ -612,7 +612,7 @@ def test_in_place_runs_when_one_page_has_no_text(sb):
 
 
 @pytest.mark.parametrize("flags", [
-    ["--split-columns"], ["--split-columns-all"], ["--keep-split"], ["--force-ocr"], ["--dpi", "300"],
+    ["--force-ocr"], ["--dpi", "300"],
 ])
 def test_in_place_rejects_flags_that_rewrite_pages(sb, flags):
     result = _run(sb, "--in-place", *flags)

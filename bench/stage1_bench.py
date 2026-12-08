@@ -68,24 +68,18 @@ MIN_PAGE_CHARS = 50  # B5 default of reprocess-raw
 SKEW_ANGLES = (1.5, -2.5, 4.0, 90.0, 180.0)
 
 #: Existing engines as the plugin and the CLIs offer them, and the PaddleOCR
-#: candidates. `tesseract` keeps its default policy (column-split retry when
-#: the quality gate fails); `*-split` splits two-column pages up front.
-#: `plugin` is the command line of "Add OCR text layer" with Automatic on a
-#: Mac with PaddleOCR ready (plugin/src/cli.ts `addTextLayer`, copy mode): text
-#: layer only, so no rotation, deskew or downscaling (#269).
+#: candidates. The `*-split` workflows of Nachtrag 26 left with the column
+#: split (#270). `plugin` is the command line of "Add OCR text layer" with
+#: Automatic on a Mac with PaddleOCR ready (plugin/src/cli.ts `addTextLayer`,
+#: copy mode): text layer only, so no rotation, deskew or downscaling (#269).
 WORKFLOWS = {
     "plugin": ["--text-only", "--engine", "paddle", "--paddle-mode", "fast"],
     "tesseract": ["--engine", "tesseract"],
-    "tesseract-split": ["--engine", "tesseract", "--split-columns"],
     "apple": ["--engine", "apple"],
-    "apple-split": ["--engine", "apple", "--split-columns"],
     "paddle-fast": ["--engine", "paddle", "--paddle-mode", "fast"],
-    "paddle-fast-split": ["--engine", "paddle", "--paddle-mode", "fast", "--split-columns"],
     "paddle-accurate": ["--engine", "paddle", "--paddle-mode", "accurate"],
-    "paddle-accurate-split": ["--engine", "paddle", "--paddle-mode", "accurate",
-                              "--split-columns"],
 }
-EXISTING = ("tesseract", "tesseract-split", "apple", "apple-split")
+EXISTING = ("tesseract", "apple")
 CANDIDATES = tuple(name for name in WORKFLOWS if name not in EXISTING)
 REPEATED = ("paddle-fast", "paddle-accurate")
 METRICS = ("wortgenauigkeit", "reihenfolge", "zitattreue")

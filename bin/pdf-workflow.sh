@@ -20,9 +20,6 @@ Options:
    --paddle-mode accurate|fast     PaddleOCR mode (Default: fast, needs macOS 13+)
    --dpi N                         Downscale target (Default: $DEFAULT_DPI, 0 = off)
    --jobs N                        Parallel OCR workers (Default: by RAM, 1–4)
-   --split-columns                 Detect two-column pages, split + re-merge
-   --split-columns-all             Like --split-columns, but split ALL pages (no auto-detect)
-   --keep-split                    Suppress re-merge (keep half-pages)
    --no-quality-gate               Disable quality check + auto-retry
    --min-average-chars N           Quality check: minimum characters per page on average (default 200)
 EOF
