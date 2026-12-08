@@ -14,7 +14,7 @@ directly inside the vault, the parent directory is detected automatically.
 
 | Command | Purpose | Requires model inference |
 | --- | --- | --- |
-| `python bench/reading_order.py COMMAND` | Build the hand-checked reading-order truth set and compare Stage-1 workflows on it (`prepare`, `recognize`, `overlay`, `run`, `score`; issue #69) | `recognize` and the Paddle workflows |
+| `python bench/reading_order.py COMMAND` | Build the hand-checked reading-order truth set and compare Stage-1 workflows on it (`prepare`, `recognize`, `overlay`, `run`, `score`, `ablate`; issues #69, #273) | `recognize` and the Paddle workflows |
 | `python bench/stage1_bench.py COMMAND` | Compare Stage-1 engines on the text layer they write (`select`, `prepare`, `run`, `score`; issue #71) | The engines under test |
 
 Example with an explicit vault location:

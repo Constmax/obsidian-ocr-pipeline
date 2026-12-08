@@ -9,6 +9,7 @@ this order:
   python bench/reading_order.py overlay     # images for the hand check
   python bench/reading_order.py run         # every workflow on every page
   python bench/reading_order.py score       # comparison of the workflows
+  python bench/reading_order.py ablate      # order_lines with each rule off
 
 All commands need the pinned OCRmyPDF environment (img2pdf, pikepdf).
 `recognize` and the Paddle workflows also need rapidocr, onnxruntime and
@@ -521,20 +522,101 @@ def page_checks(pdf, python):
     return problems
 
 
+def _text_lines(record):
+    from ocrmypdf_paddle.hocr import TextLine
+    return [TextLine(line["text"], tuple(tuple(p) for p in line["polygon"]), line["confidence"])
+            for line in record["lines"]]
+
+
+def _ordered_text(record):
+    from ocrmypdf_paddle.ordering import order_lines
+    ordered = order_lines(_text_lines(record), record["width"], record["height"])
+    return "\n".join(line.text for line in ordered)
+
+
 def _line_orders(record):
-    lines = record["lines"]
-    orders = {"rapidocr-order": "\n".join(line["text"] for line in lines)}
+    orders = {"rapidocr-order": "\n".join(line["text"] for line in record["lines"])}
     try:
         sys.path.insert(0, str(PADDLE_SRC))
-        from ocrmypdf_paddle.hocr import TextLine
-        from ocrmypdf_paddle.ordering import order_lines
+        orders["order_lines"] = _ordered_text(record)
     except ImportError:
-        return orders
-    text_lines = [TextLine(line["text"], tuple(tuple(p) for p in line["polygon"]),
-                           line["confidence"]) for line in lines]
-    ordered = order_lines(text_lines, record["width"], record["height"])
-    orders["order_lines"] = "\n".join(line.text for line in ordered)
+        pass
     return orders
+
+
+def ablations(ordering):
+    """The rules of order_lines that `ablate` switches off one at a time (#273).
+
+    Each maps names in ocrmypdf_paddle.ordering to stand-ins that skip the
+    rule. Not every rule is separable this way: the gutter search, the
+    gutter notes of _sections and the visual rows are the frame the others
+    work in and stay on.
+    """
+    measure, column_bands = ordering._measure, ordering._column_bands
+    return {
+        "deskew": {"_skew": lambda polygons: 0.0},
+        "upright retry": {
+            "_measure": lambda lines, width, height, deskew=True: measure(lines, width, height)},
+        "header/footer bands": {"_bands": lambda boxes, height, h: ([], list(boxes), [])},
+        # Leading footer rows go back to the columns: run without a footer,
+        # then hand the footer back as _bands cut it.
+        "footer rows to columns": {
+            "_column_bands": lambda boxes, header, body, footer, *rest:
+                column_bands(boxes, header, body, [], *rest)[:2] + (footer,)},
+        "header growth": {"_core_gaps": lambda boxes, h: []},
+        "one-column footnotes": {"_footnotes": lambda *args: False},
+        "margin notes": {"_column": lambda boxes, h: ordering._rows(boxes, h)},
+    }
+
+
+def ablate(args):
+    """Score order_lines on the truth lines with each rule switched off.
+
+    Offline and in seconds: no OCRmyPDF run, only `recognize`'s truth lines.
+    A rule whose removal changes no page is a candidate for deletion (#273).
+    The truth lines come from the page images `prepare` wrote; the plugin
+    path reads the pages as scanned (#269).
+    """
+    from unittest import mock
+
+    sys.path.insert(0, str(PADDLE_SRC))
+    from ocrmypdf_paddle import ordering
+
+    pages = []
+    for spec in load_truth(args.truth):
+        record = _recognized(args, spec["id"])
+        truth, _ = truth_lines(spec["regions"], record["lines"], record["width"],
+                               record["height"])
+        text = _ordered_text(record)
+        pages.append((spec["id"], record, truth, text, score_page(truth, text)))
+
+    print("| Rule switched off | Pages changed | Better | Worse | Median | Interleaved pages |")
+    print("|---|---:|---:|---:|---:|---:|")
+    baseline = summarize({page_id: scores for page_id, _, _, _, scores in pages})
+    print(f"| (none) | – | – | – | {_percent(baseline['median'])} | "
+          f"{baseline['interleaved_pages']} |")
+    changes = {}
+    for rule, stand_ins in ablations(ordering).items():
+        results, changed = {}, []
+        with mock.patch.multiple(ordering, **stand_ins):
+            for page_id, record, truth, text, scores in pages:
+                other = _ordered_text(record)
+                results[page_id] = score_page(truth, other) if other != text else scores
+                if other != text:
+                    new, old = results[page_id]["accuracy"], scores["accuracy"]
+                    changed.append((page_id, None if None in (new, old) else new - old))
+        s = summarize(results)
+        better = sum(delta is not None and delta > 0 for _, delta in changed)
+        worse = sum(delta is not None and delta < 0 for _, delta in changed)
+        print(f"| {rule} | {len(changed)} | {better} | {worse} | {_percent(s['median'])} | "
+              f"{s['interleaved_pages']} |")
+        changes[rule] = changed
+    print()
+    for rule, changed in changes.items():
+        if changed:
+            print(f"- {rule}: " + ", ".join(
+                f"{page_id} {'changed' if delta is None else f'{delta:+.1%}'}"
+                for page_id, delta in changed))
 
 
 def _percent(value):
@@ -630,9 +712,10 @@ def main(argv=None):
                             help=f"default: {', '.join(DEFAULT_WORKFLOWS)}; also "
                                  f"{', '.join(OPT_IN_WORKFLOWS)} (Apple Vision)")
     commands.add_parser("score")
+    commands.add_parser("ablate")
     args = parser.parse_args(argv)
     {"prepare": prepare, "recognize": recognize, "overlay": overlay, "run": run,
-     "score": score}[args.command](args)
+     "score": score, "ablate": ablate}[args.command](args)
 
 
 if __name__ == "__main__":
