@@ -50,7 +50,7 @@ def test_verify_pages_prints_the_contract_short_page_lines(tmp_path):
                PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}")
 
     result = subprocess.run(
-        [sys.executable, str(BIN / "column_tools.py"), "verify-pages", str(pdf),
+        [sys.executable, str(BIN / "verify_pages.py"), str(pdf),
          "--min-chars", str(spec["minChars"])],
         capture_output=True, text=True, env=env, timeout=30, check=False)
 

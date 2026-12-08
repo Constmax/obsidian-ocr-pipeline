@@ -149,7 +149,7 @@ def test_missing_value_is_a_usage_error(tmp_path, script, positional, option):
 
 @pytest.mark.parametrize("script,positional", CLIS, ids=CLI_IDS)
 def test_option_is_not_taken_as_a_value(tmp_path, script, positional):
-    result, calls = _run(tmp_path, script, positional, ["--jobs", "--split-columns"])
+    result, calls = _run(tmp_path, script, positional, ["--jobs", "--no-quality-gate"])
 
     _assert_usage_error(result, calls, "--jobs needs a value")
 

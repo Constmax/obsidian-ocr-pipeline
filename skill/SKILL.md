@@ -31,8 +31,8 @@ Ordner mit vielen PDFs, batch       → pdf-auto        → mehrere PDFs
 | Nutzer sagt… | Script | Zusatzflags |
 |---|---|---|
 | "Neue Scans in raw/assets" | `pdf-auto` | — |
-| "Hemmer-Skript digitalisieren" | `pdf-workflow` oder `pdf-auto` | `--engine tesseract --split-columns` |
-| "Klausur einscannen" | `pdf-workflow` | `--engine tesseract` (bei Zweispalter: `+ --split-columns`) |
+| "Hemmer-Skript digitalisieren" | `pdf-workflow` oder `pdf-auto` | — (`auto`) |
+| "Klausur einscannen" | `pdf-workflow` | — (`auto`) |
 | "Urteile zu einer Sammlung" | `pdf-combine` | `--engine apple` (Fließtext) |
 | "Batch-Ingest", "ganzes Semester" | `pdf-auto` | `--fast` |
 | "Bestehende PDF ist nicht durchsuchbar" | `pdf-combine` | `--force-ocr` |
@@ -48,7 +48,7 @@ Alle Scripts liegen in `~/bin/` (Symlinks auf `.claude/skills/pdf-jura-workflow/
 ```bash
 pdf-auto <ordner> [--output-dir <dir>] [--engine auto|apple|tesseract|paddle] \
                   [--dpi N] [--jobs N] [--cleanup] [--fast] \
-                  [--split-columns] [--no-quality-gate]
+                  [--no-quality-gate]
 ```
 
 - Gruppiert `<Basis> Teil N.pdf` automatisch
@@ -56,23 +56,20 @@ pdf-auto <ordner> [--output-dir <dir>] [--engine auto|apple|tesseract|paddle] \
 - Output default: `<ordner>/_processed/`
 - `--cleanup`: ⚠️ Verschiebt Originale nach Verarbeitung in `<ordner>/_archive/` (reversibel, aber manuell — nur einsetzen wenn die Originale nicht mehr gebraucht werden)
 - `--fast`: Schnellere Defaults (dpi 200, jobs 1) für große Batches
-- `--split-columns`: Zweispaltige Seiten automatisch erkennen (pro Seite!), vor OCR trennen und danach wieder zum Originalformat zusammenführen — Pflicht für Hemmer/Kaiser-Zweispalter, auch in gemischten Dokumenten
-- `--split-columns-all`: Wie `--split-columns`, aber ohne Erkennung — jede Seite wird getrennt (Fallback, falls die Erkennung danebenliegt)
-- `--keep-split`: Unterdrückt das Re-Merge — Output bleibt in (doppelt so vielen) Halbseiten
-- **Quality-Gate**: Prüft automatisch Zeichen/Seite + Garbage-Score; bei Fehlschlag feste Fallback-Kette: Apple Vision → Tesseract → Tesseract mit Spalten-Split; Tesseract → Spalten-Split → Apple Vision; PaddleOCR → Apple Vision → Tesseract (ohne Apple Vision gleich Tesseract), nie ein impliziter Split. Jeder Wechsel steht mit Grund auf stderr und in der Zusammenfassung. Deaktivierbar via `--no-quality-gate`; die Mindestzahl Zeichen/Seite im Schnitt (200) setzt `--min-average-chars N`. `reprocess-raw` übergibt `1`, weil sein B5-Gate jede Seite prüft: Foliensätze und fast leere Dokumente scheitern dort nicht mehr am Durchschnitt (#218).
+- **Quality-Gate**: Prüft automatisch Zeichen/Seite + Garbage-Score; bei Fehlschlag feste Fallback-Kette: Apple Vision → Tesseract; Tesseract → Apple Vision; PaddleOCR → Apple Vision → Tesseract (ohne Apple Vision gleich Tesseract). Jeder Wechsel steht mit Grund auf stderr und in der Zusammenfassung. Deaktivierbar via `--no-quality-gate`; die Mindestzahl Zeichen/Seite im Schnitt (200) setzt `--min-average-chars N`. `reprocess-raw` übergibt `1`, weil sein B5-Gate jede Seite prüft: Foliensätze und fast leere Dokumente scheitern dort nicht mehr am Durchschnitt (#218).
 
 ### `pdf-workflow` — Bilder+PDFs → 1 PDF
 
 ```bash
 pdf-workflow <ordner> <output-name> [--engine ...] [--dpi N] [--jobs N] \
-             [--split-columns] [--split-columns-all] [--keep-split] [--no-quality-gate]
+             [--no-quality-gate]
 ```
 
 ### `pdf-combine` — Mehrere PDFs → 1 PDF
 
 ```bash
 pdf-combine <ordner> <output-name> [--force-ocr] [--engine ...] [--dpi N] [--jobs N] \
-            [--split-columns] [--split-columns-all] [--keep-split] [--no-quality-gate]
+            [--no-quality-gate]
 ```
 
 ### `reprocess-raw` — bestehende `raw/`-Datei sicher neu verarbeiten
@@ -87,7 +84,7 @@ Für den Fall, dass eine bereits in `raw/` liegende Datei mit der aktuellen Pipe
 
 Bei Fehlschlag bleibt die Quelldatei unverändert; das fehlerhafte Ergebnis landet zur Inspektion daneben (`<name>_FAILED_*.pdf`). `--allow-pages "1,5-7"` nimmt bekannte Deckblatt-/Grafik-Seiten ohne Fließtext von Check 2 aus. Alle unbekannten Flags gehen 1:1 an `pdf-combine` durch.
 
-**Original behalten:** `reprocess-raw <datei.pdf> --output <datei>-ocr.pdf` schreibt das Ergebnis in eine neue Datei und fasst die Quelle nie an. Das Ziel darf noch nicht existieren und wird nie überschrieben; bei Fehlschlag oder Abbruch entsteht gar keine Datei (auch kein `_FAILED_`). Diesen Modus wählen, wenn der Nutzer das Original behalten will. `--in-place` ersetzt das Original wie ohne Flag, schreibt bei Fehlschlag aber keine `_FAILED_`-Datei und fügt nur eine Textebene hinzu: kein Ghostscript, keine Drehung, kein Deskew, keine Optimierung, kein Spaltensplit (`--split-columns`, `--dpi`, `--force-ocr` sind damit Fehler). Ein PDF, dessen Seiten alle schon Text haben, wird abgelehnt. `--keep-original <datei>` behält das ersetzte Original dort (Modus des Plugins, das es danach in den Papierkorb legt). `--output <datei> --text-only` gibt der Kopie dieselbe Nur-Textebene-Behandlung samt Ablehnung (Kopie-Modus des Plugins).
+**Original behalten:** `reprocess-raw <datei.pdf> --output <datei>-ocr.pdf` schreibt das Ergebnis in eine neue Datei und fasst die Quelle nie an. Das Ziel darf noch nicht existieren und wird nie überschrieben; bei Fehlschlag oder Abbruch entsteht gar keine Datei (auch kein `_FAILED_`). Diesen Modus wählen, wenn der Nutzer das Original behalten will. `--in-place` ersetzt das Original wie ohne Flag, schreibt bei Fehlschlag aber keine `_FAILED_`-Datei und fügt nur eine Textebene hinzu: kein Ghostscript, keine Drehung, kein Deskew, keine Optimierung (`--dpi`, `--force-ocr` sind damit Fehler). Ein PDF, dessen Seiten alle schon Text haben, wird abgelehnt. `--keep-original <datei>` behält das ersetzte Original dort (Modus des Plugins, das es danach in den Papierkorb legt). `--output <datei> --text-only` gibt der Kopie dieselbe Nur-Textebene-Behandlung samt Ablehnung (Kopie-Modus des Plugins).
 
 **Bei jedem Batch-Reprocessing mehrerer bestehender `raw/`-Dateien immer `reprocess-raw` statt eines eigenen Ad-hoc-Kopier-Scripts verwenden** — der ungeprüfte Direkt-Überschreiben-Ansatz hat bereits einmal 14 Dateien mit einem stillen Halbseiten-Bug korrumpiert (siehe `references/BUGREPORT-2026-07-06-split-merge.md`).
 
@@ -138,24 +135,18 @@ Lies zuerst `<vault>/CLAUDE.md` — sie definiert Ingest-Workflow, Seitentypen, 
 
 ## OCR-Engine wählen
 
-**Default ist `auto` → PaddleOCR fast, falls installiert und bereit, sonst Apple Vision, sonst Tesseract (#198).** Mit `--split-columns` überspringt `auto` PaddleOCR.
+**Default ist `auto` → PaddleOCR fast, falls installiert und bereit, sonst Apple Vision, sonst Tesseract (#198).**
 
 | Situation | Engine | Grund |
 |---|---|---|
 | Standard-Text, Urteile, Fließtext | `apple` | Schnell, exzellent bei sauberen Scans |
-| **Zweispaltiges Layout (Hemmer, Kaiser)** | `tesseract` + `--split-columns` | Zweispalter-Seiten werden erkannt, vor OCR getrennt, danach zurück ins Originalformat gemerged — Vermischung strukturell unmöglich |
+| **Zweispaltiges Layout (Hemmer, Kaiser)** | `auto` (PaddleOCR fast) | Ordnet beide Spalten selbst; der frühere Spalten-Split war messbar schlechter und ist entfernt (#270) |
 | Fotografierte Buchseiten, schief | `apple` | Deskew gut, Neural Engine |
 | Handschriftliche Notizen | `apple` | Vision kann Handschrift, Tesseract nicht |
 | Tabellen mit Gitternetz | `tesseract` | PSM 1 erkennt Zellstruktur besser |
-| Zweispalter ohne Split, Normzitate | `auto` bzw. `paddle --paddle-mode fast` | #71 hat den schnellen Modus behalten; `auto` wählt ihn, wenn er bereit ist |
+| Normzitate | `auto` bzw. `paddle --paddle-mode fast` | #71 hat den schnellen Modus behalten; `auto` wählt ihn, wenn er bereit ist |
 
-**`--split-columns` ist der Default-Weg für Zweispalter — inklusive gemischter Dokumente.** Es ersetzt die alte Heuristik „Tesseract PSM 1 und hoffen": Vor dem OCR wird jede Seite per Zeilen-Analyse geprüft (Textzeilen, die sauber auf eine Seitenhälfte beschränkt sind, vs. Zeilen, die über die volle Breite laufen). Nur echte Zweispalter-Seiten werden getrennt-OCR-t; einspaltige Seiten (Deckblätter, Schemata, eingestreute Urteile) laufen unverändert durch. Nach dem OCR wird automatisch wieder zum **Originalformat** zusammengeführt (gleiche Seitenzahl, gleiche Seitengröße wie das Quell-PDF) — kein manueller Nacharbeitsschritt nötig.
-
-Bei einem PDF ganz ohne Textlayer (der Normalfall vor dem ersten OCR) greift automatisch eine Bild-basierte Fallback-Erkennung (rasterisiert die Seite und sucht nach einem durchgehenden hellen Spaltensteg). `--split-columns-all` erzwingt das Splitten aller Seiten, falls die Erkennung bei ungewöhnlichem Layout danebenliegt; `--keep-split` unterdrückt das abschließende Re-Merge (Debugging/Altverhalten).
-
-Wenn Nutzer Qualitätsprobleme meldet → probiere die andere Engine. Das Quality-Gate in `pdf-auto` retryed automatisch (inkl. Spalten-Retry bei Bedarf).
-
-**Textextraktion aus gesplitteten PDFs: `pdftotext -raw` verwenden, nicht den Default-Modus.** Auf gesplitteten+gemergten Seiten ist der Textlayer geometrisch exakt (jedes Wort sitzt visuell korrekt), aber Poppler's Standard-Lesereihenfolgen-Heuristik erkennt die rekonstruierte Zweispalten-Struktur nicht zuverlässig und liefert zeilenweise vermischten Text (linke/rechte Spalte alternierend). `-raw` folgt stattdessen der Content-Stream-Reihenfolge — und die ist bei uns garantiert korrekt, weil `merge_pdf()` (`column_tools.py`) beim Zusammenführen immer erst die linke, dann die rechte Hälfte einbettet. Verifiziert: `-raw` liefert auf Zweispalter-Seiten die komplette linke Spalte gefolgt von der kompletten rechten Spalte, und funktioniert genauso korrekt auf normalen einspaltigen Seiten. Dieser Skill nutzt intern bereits überall `-raw` (Quality-Gate, Split-Verifikation); bei manueller Weiterverarbeitung (Copy-Paste-Vorbereitung, eigene Scripts) selbst daran denken.
+Wenn Nutzer Qualitätsprobleme meldet → probiere die andere Engine. Das Quality-Gate in `pdf-auto` retryed automatisch mit der nächsten Engine.
 
 ## Memory & Performance
 
@@ -187,9 +178,7 @@ Leptonicas `genPathname()` schreibt Pfade, die mit `/tmp` beginnen, auf macOS **
 
 ### Nutzer: "Ich habe neue Hemmer-Skripte in raw/assets gedumpt, bitte verarbeiten"
 ```bash
-pdf-auto "$VAULT_ROOT/raw/assets" --engine tesseract --split-columns
-# --split-columns: erkennt Zweispalter-Seiten automatisch, trennt + merged
-# zurück ins Originalformat (Mischdokumente mit Einzelspalten-Seiten sind ok)
+pdf-auto "$VAULT_ROOT/raw/assets"
 # Quality-Gate + Auto-Retry läuft automatisch
 # → Output in raw/assets/_processed/
 # Danach: mv "$VAULT_ROOT/raw/assets/_processed/"*.pdf "$VAULT_ROOT/raw/"
@@ -197,7 +186,7 @@ pdf-auto "$VAULT_ROOT/raw/assets" --engine tesseract --split-columns
 
 ### Nutzer: "Ich habe eine Klausur als Foto-Serie"
 ```bash
-pdf-workflow "$VAULT_ROOT/raw/assets/klausur-xyz" klausur-xyz --engine tesseract
+pdf-workflow "$VAULT_ROOT/raw/assets/klausur-xyz" klausur-xyz
 mv "$VAULT_ROOT/raw/assets/klausur-xyz/klausur-xyz.pdf" "$VAULT_ROOT/raw/"
 # Dann: Klausur-Ingest-Workflow gemäß CLAUDE.md
 ```
@@ -210,9 +199,8 @@ mv ~/Downloads/Urteile/bgh_urteile_sammlung.pdf "$VAULT_ROOT/raw/"
 
 ### Nutzer: "Das komplette Semester-Skript-Paket importieren, Originale kannst du archivieren"
 ```bash
-pdf-auto "$VAULT_ROOT/raw/assets" --cleanup --fast --engine tesseract --split-columns
+pdf-auto "$VAULT_ROOT/raw/assets" --cleanup --fast
 # --fast: dpi 200, jobs 1
-# --split-columns: erkennt + trennt Zweispalter-Seiten, merged zurück (Original-Seitenzahl)
 # --cleanup nur, weil der User die Archivierung explizit freigegeben hat
 # Danach gemäß Batch-Ingest-Workflow in CLAUDE.md
 ```
@@ -223,11 +211,9 @@ pdf-auto "$VAULT_ROOT/raw/assets" --cleanup --fast --engine tesseract --split-co
 |---|---|
 | `❌ Ordner nicht gefunden` | Pfad mit Leerzeichen → Anführungszeichen |
 | `zsh: killed` | `--jobs 1 --dpi 200` nachreichen (detect_safe_jobs sollte das verhindern) |
-| Spalten werden vermischt | `--engine tesseract --split-columns` nachreichen (Erkennung + strukturelle Trennung, Original-Seitenzahl bleibt erhalten) |
-| Erkennung trifft bei ungewöhnlichem Layout nicht zu | `--split-columns-all` erzwingt Split auf allen Seiten |
+| Spalten werden vermischt | `--engine paddle --paddle-mode fast` (bzw. `auto`, wenn PaddleOCR bereit ist) |
 | `❌ Missing tools: tesseract` | `./setup.sh` erneut ausführen. OCRmyPDF 17.8 braucht Tesseract auch mit Apple Vision oder PaddleOCR |
-| `❌ pikepdf not found — required by --split-columns` | `./setup.sh` erneut ausführen. Ohne pikepdf bricht jeder Split-Lauf vor dem OCR ab (kein Rückfall mehr, der stillschweigend Halbseiten liefert) |
-| `pdftotext` liefert vermischte Zeilen trotz korrekt aussehender PDF | `pdftotext -raw` statt Default-Modus (Poppler-Lesereihenfolge erkennt rekonstruierte Zweispalten nicht zuverlässig, siehe oben) |
+| `pikepdf not found — cannot check B5 gate` | `./setup.sh` erneut ausführen. Ohne pikepdf bricht `reprocess-raw` vor dem OCR ab |
 | OCR-Qualität schlecht (Garbage-Score > 0.40) | Quality-Gate retryed automatisch; manuell: Engine wechseln + `--dpi 0` |
 | OCR-Qualität akzeptabel, aber Gate schlägt an | Schwellwert ist 0,40 — bewusst toleranter für alte Hemmer-Scans |
 | `PriorOcrFoundError` | `--force-ocr` nachreichen |
@@ -246,7 +232,7 @@ pdf-auto "$VAULT_ROOT/raw/assets" --cleanup --fast --engine tesseract --split-co
 
 1. Keywords lesen → Script wählen
 2. Pfade quoten
-3. Engine wählen: Zweispalter → `--engine tesseract --split-columns`, sonst `auto`
+3. Engine: `auto` (PaddleOCR fast, sonst Apple Vision, sonst Tesseract)
 4. Ausführen (Quality-Gate läuft automatisch)
 5. Output nach `raw/` verschieben (wenn im Vault-Kontext)
 6. Ingest-Workflow gemäß vault/CLAUDE.md weitermachen

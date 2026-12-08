@@ -23,9 +23,6 @@ Options:
    --jobs N                        Parallel OCR workers (Default: by RAM, 1–4)
    --cleanup                       Move originals to _archive/ after success
    --fast                          Presets for large batches (dpi $FAST_DPI, jobs $FAST_JOBS)
-   --split-columns                 Detect two-column pages, split + re-merge
-   --split-columns-all             Like --split-columns, but split ALL pages (no auto-detect)
-   --keep-split                    Suppress re-merge (keep half-pages)
    --no-quality-gate               Disable quality check + auto-retry
    --min-average-chars N           Quality check: minimum characters per page on average (default 200)
 EOF
@@ -37,7 +34,7 @@ INPUT_DIR=$(cd "$1" 2>/dev/null && pwd) || {
 }
 shift
 
-# Common options (--engine, --paddle-mode, --dpi, --jobs, split flags, --no-quality-gate)
+# Common options (--engine, --paddle-mode, --dpi, --jobs, --no-quality-gate)
 # are parsed and validated by parse_common_option in pdf-lib.sh.
 OUTPUT_DIR="$INPUT_DIR/_processed"
 CLEANUP=false

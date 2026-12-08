@@ -67,7 +67,7 @@ else
 fi
 
 echo
-echo "== Python (for column_tools.py / --split-columns)"
+echo "== Python (for verify_pages.py, the B5 gate)"
 for candidate in "${VENV_ROOT:-$HOME/.venvs}/ocrmypdf/bin/python3" python3; do
     if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c "import pikepdf" 2>/dev/null; then
         echo "   ok      pikepdf in $candidate"
@@ -75,7 +75,7 @@ for candidate in "${VENV_ROOT:-$HOME/.venvs}/ocrmypdf/bin/python3" python3; do
         break
     fi
 done
-[ "${PIKEPDF_OK:-0}" = 1 ] || echo "   MISSING pikepdf (pip install pikepdf) — --split-columns and reprocess-raw need it"
+[ "${PIKEPDF_OK:-0}" = 1 ] || echo "   MISSING pikepdf (pip install pikepdf) — reprocess-raw needs it"
 
 if [ ${#MISSING[@]} -gt 0 ]; then
     echo

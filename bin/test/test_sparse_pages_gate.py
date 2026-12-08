@@ -5,7 +5,7 @@ average and then walks the whole fallback chain. reprocess-raw checks every
 page itself (B5, at least 50 characters, with exemptions), so on its path
 the gate's average drops to 1 character per page: a slide deck gets its text
 layer from one OCR pass, and only a pass that read (next to) no text moves
-to the next engine. The garbage and split checks stay. pdf-combine on its own
+to the next engine. The garbage check stays. pdf-combine on its own
 keeps the average of 200.
 
 The toolchain is the stubbed one of test_pipeline.py.

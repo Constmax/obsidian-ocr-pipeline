@@ -1,14 +1,14 @@
 """Characterization tests for issue #50: one merge-to-OCR pipeline.
 
 pdf-auto, pdf-combine and pdf-workflow share one sequence (merge, MediaBox
-fix, downscale, optional split, OCR with quality gate, re-merge, publish).
+fix, downscale, OCR with quality gate, publish).
 These tests pin what each CLI hands off — which inputs reach OCR in which
 order, which OCR flags it builds, what lands at the output path — and that
 every failure leaves no output and no scratch files behind.
 
 Every tool is a stub on PATH. Files are text; each stub wraps its input's
-content, so the output shows the whole chain, e.g. `merged(ocr(split(a)))`.
-The pikepdf Python (for column_tools.py) is a stub venv under VENV_ROOT.
+content, so the output shows the whole chain, e.g. `ocr(a+b)`.
+The pikepdf Python (for verify_pages.py) is a stub venv under VENV_ROOT.
 
 Run with: python3 -m pytest bin/test -q
 """
@@ -104,21 +104,13 @@ head -c "${FAKE_TEXT_CHARS:-300}" /dev/zero | tr "\\0" x
 printf '\\f'
 '''
 
-# column_tools.py <cmd> ...: split/merge wrap the content; verify accepts
-# only split results, like verify_ocr_split for an unsplit PDF vs. a map.
+# verify_pages.py <pdf> ... (reprocess-raw's B5 gate): a scan has pages
+# without text, short pages. FAKE_B5_PASS: OCR results (wrapped contents)
+# have enough text on every page.
 PIKEPDF_PYTHON = '''
 [ "$1" = "-c" ] && exit 0
-cmd="$2"
-echo "column_tools $cmd $(basename "$3") ${*:4}" >> "$FAKE_LOG"
-case "$cmd" in
-    split) printf 'split(%s)' "$(cat "$3")" > "$4"; echo "$7" > "$6" ;;
-    merge) [ -n "${FAKE_MERGE_FAIL:-}" ] && exit 1
-           printf 'merged(%s)' "$(cat "$3")" > "$4" ;;
-    verify) case "$(cat "$3")" in *split\\(*) exit 0 ;; *) exit 1 ;; esac ;;
-    # A scan: pages without text, short pages. FAKE_B5_PASS: OCR results
-    # (wrapped contents) have enough text on every page.
-    verify-pages) case "$(cat "$3")" in *\\(*) [ -n "${FAKE_B5_PASS:-}" ] ;; *) exit 1 ;; esac ;;
-esac
+echo "$(basename "$1") $(basename "$2") ${*:3}" >> "$FAKE_LOG"
+case "$(cat "$2")" in *\\(*) [ -n "${FAKE_B5_PASS:-}" ] ;; *) exit 1 ;; esac
 '''
 
 
@@ -279,7 +271,7 @@ def test_combine_text_only_keeps_the_pages(box, tmp_path):
     assert words[words.index("--optimize") + 1] == "0"
 
 
-def test_combine_text_only_retries_without_split_or_deskew(box):
+def test_combine_text_only_retries_without_deskew(box):
     _write(box.work, {"a.pdf": "a"})
 
     result = box.run("pdf-combine.sh", "out", "--text-only", "--engine", "tesseract",
@@ -287,7 +279,6 @@ def test_combine_text_only_retries_without_split_or_deskew(box):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert box.files()["out.pdf"] == "apple(a)"
-    assert box.calls("column_tools split") == []
     for call in box.calls("ocrmypdf"):
         assert not {"--deskew", "--rotate-pages", "--clean"} & set(call.split()), call
 
@@ -322,50 +313,16 @@ def test_workflow_images_only(box):
     assert box.calls("qpdf") == []
 
 
-@pytest.mark.parametrize("script", SINGLE)
-def test_single_output_split_and_re_merge(box, script):
-    _write(box.work, {"a.pdf": "a"})
 
-    result = box.run(script, "out", "--split-columns")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files()["out.pdf"] == "merged(ocr(split(a)))"
-    [split] = box.calls("column_tools split")
-    assert split.endswith("--auto"), split
-    assert len(box.calls("column_tools merge")) == 1
-    ocr = box.calls("ocrmypdf")
-    assert len(ocr) == 1 and not {"--rotate-pages", "--deskew"} & _ocr_flags(ocr[0])
-    _assert_no_scratch(box)
-
-
-@pytest.mark.parametrize("script", SINGLE)
-def test_single_output_split_all_pages(box, script):
-    _write(box.work, {"a.pdf": "a"})
-
-    box.run(script, "out", "--split-columns-all")
-
-    assert box.calls("column_tools split")[0].endswith("--all")
-
-
-@pytest.mark.parametrize("script", SINGLE)
-def test_single_output_keep_split(box, script):
-    _write(box.work, {"a.pdf": "a"})
-
-    result = box.run(script, "out", "--split-columns", "--keep-split")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files()["out.pdf"] == "ocr(split(a))"
-    assert box.calls("column_tools merge") == []
 
 
 # ── Single-output failures: no file written, nothing left behind ───────────
 
 @pytest.mark.parametrize("script", SINGLE)
 @pytest.mark.parametrize("options,fake", [
-    ([], {"bad_text": "ocr(a) ocr(split(a))"}),              # quality gate
+    ([], {"bad_text": "ocr(a)"}),                            # quality gate
     (["--no-quality-gate"], {"ocr_fail": "1"}),              # OCR itself
-    (["--split-columns"], {"merge_fail": "1"}),              # re-merge
-], ids=["quality-gate", "ocr", "re-merge"])
+], ids=["quality-gate", "ocr"])
 def test_single_output_failure_writes_nothing(box, script, options, fake):
     _write(box.work, {"a.pdf": "a"})
 
@@ -379,13 +336,11 @@ def test_single_output_failure_writes_nothing(box, script, options, fake):
 
 @pytest.mark.parametrize("script", SINGLE)
 @pytest.mark.parametrize("options,fake,reason", [
-    ([], {"bad_text": "ocr(a) ocr(split(a))"},
+    ([], {"bad_text": "ocr(a)"},
      "❌ Quality gate failed: only 0 characters per page (min: 200) — no file written"),
     ([], {"ocr_fail": "1"}, "❌ OCR failed on every attempt — no file written"),
     (["--no-quality-gate"], {"ocr_fail": "1"}, "❌ OCR failed — no file written"),
-    # The plugin reads stderr after stdout: the merge step's own line wins.
-    (["--split-columns"], {"merge_fail": "1"}, "❌ column_tools.py merge failed"),
-], ids=["quality-gate", "every-run-crashed", "ocr", "re-merge"])
+], ids=["quality-gate", "every-run-crashed", "ocr"])
 def test_single_output_failure_names_its_cause_last(box, script, options, fake, reason):
     """#217: the plugin shows the last ❌ line; the CLI adds none after the cause."""
     _write(box.work, {"a.pdf": "a"})
@@ -406,15 +361,6 @@ def test_single_output_no_quality_gate_skips_the_gate(box, script):
     assert box.files()["out.pdf"] == "ocr(a)"
     assert len(box.calls("ocrmypdf")) == 1
 
-
-@pytest.mark.parametrize("script", SINGLE)
-def test_quality_gate_split_retry_is_re_merged(box, script):
-    _write(box.work, {"a.pdf": "a"})
-
-    result = box.run(script, "out", bad_text="ocr(a)")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files()["out.pdf"] == "merged(ocr(split(a)))"
 
 
 # ── pdf-auto: one output per group ─────────────────────────────────────────
@@ -439,7 +385,7 @@ def test_auto_output_dir_and_cleanup(box, tmp_path):
     out = tmp_path / "elsewhere"
 
     result = box.run("pdf-auto.sh", "--output-dir", str(out), "--cleanup",
-                     bad_text="ocr(b) ocr(split(b))")
+                     bad_text="ocr(b)")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert box.files(out) == {"a.pdf": "ocr(a)"}
@@ -448,32 +394,3 @@ def test_auto_output_dir_and_cleanup(box, tmp_path):
     assert box.files() == {"b.pdf": "b"}
     assert "Failed: 1" in result.stdout
 
-
-def test_auto_split_keep_split_and_failure_per_group(box):
-    _write(box.work, {"a.pdf": "a", "b.pdf": "b"})
-
-    result = box.run("pdf-auto.sh", "--split-columns", "--keep-split")
-
-    assert box.files(box.work / "_processed") == {"a.pdf": "ocr(split(a))", "b.pdf": "ocr(split(b))"}
-    assert box.calls("column_tools merge") == []
-
-    box.log.unlink()
-    result = box.run("pdf-auto.sh", "--split-columns", merge_fail="1")
-
-    assert "Failed: 2" in result.stdout, result.stdout
-    assert box.files(box.work / "_processed") == {}
-    _assert_no_scratch(box)
-
-
-def test_auto_split_retry_map_does_not_leak_into_the_next_group(box):
-    """A split retry that succeeded for one group left its map in WORK_DIR, so
-    the quality gate of the next, unsplit group verified against it."""
-    _write(box.work, {"a.pdf": "a", "b.pdf": "b"})
-
-    result = box.run("pdf-auto.sh", bad_text="ocr(a)")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files(box.work / "_processed") == {
-        "a.pdf": "merged(ocr(split(a)))",
-        "b.pdf": "ocr(b)",
-    }
