@@ -39,7 +39,8 @@ reported separately. Whether the text columns are interleaved is decided on
 the lines placed without ambiguity: lines whose text occurs once in the
 truth and has exactly one such nearly complete copy in the extracted text.
 A section where a column keeps fewer than half of its matched lines that way
-(a noisy scan, a duplicated column) is checked on all its matched lines.
+(a noisy scan, a duplicated column) is checked on all its matched lines;
+the report marks a page flagged only that way `*?` instead of `*` (#123).
 """
 import argparse
 import itertools
@@ -297,18 +298,21 @@ def score_page(truth, extracted):
     # column emitted twice), the unique lines cannot tell, and the section is
     # checked on all its matched lines as before: a false alarm is possible
     # there, a missed interleaving is not.
-    interleaved = fallback = 0
+    interleaved = fallback = interleaved_fallback = 0
     for items in sections.values():
         decided = [item for item in items if item[2]]
-        if any(sum(item[2] for item in items if item[1] == column)
-               < MIN_DECIDED * sum(item[1] == column for item in items)
-               for column in {item[1] for item in items}):
+        through_fallback = any(
+            sum(item[2] for item in items if item[1] == column)
+            < MIN_DECIDED * sum(item[1] == column for item in items)
+            for column in {item[1] for item in items})
+        if through_fallback:
             decided = items
             fallback += 1
         labels = [column for _, column, _ in sorted(decided)]
         runs = 1 + sum(a != b for a, b in zip(labels, labels[1:]))
         if len(set(labels)) == 2 and (runs > 2 or labels[0] == "R"):
             interleaved += 1
+            interleaved_fallback += through_fallback
 
     # A full-width line is misplaced when it swaps places with a column line;
     # the order among header lines is no column assignment.
@@ -329,6 +333,8 @@ def score_page(truth, extracted):
         "accuracy": precedence(positions),
         "interleaved_sections": interleaved,
         "fallback_sections": fallback,
+        # Interleaved sections decided on all lines: possibly a false alarm (#123).
+        "interleaved_fallback_sections": interleaved_fallback,
         "full_width": len(full),
         "full_width_unmatched": sum(line.full_width for line in unmatched),
         "full_width_duplicated": sum(line.full_width for line in duplicated),
@@ -350,6 +356,10 @@ def summarize(pages):
         "min": min(accuracies) if accuracies else None,
         "median_common": statistics.median(common) if common else None,
         "interleaved_pages": sum(p["interleaved_sections"] > 0 for p in pages.values()),
+        # Of those, pages flagged only through the fallback (#123).
+        "interleaved_fallback_pages": sum(
+            0 < p["interleaved_sections"] == p.get("interleaved_fallback_sections", 0)
+            for p in pages.values()),
         "full_width": total("full_width"),
         "full_width_misplaced": total("full_width_misplaced"),
         "full_width_duplicated": total("full_width_duplicated"),
@@ -594,7 +604,7 @@ def ablate(args):
     print("|---|---:|---:|---:|---:|---:|")
     baseline = summarize({page_id: scores for page_id, _, _, _, scores in pages})
     print(f"| (none) | – | – | – | {_percent(baseline['median'])} | "
-          f"{baseline['interleaved_pages']} |")
+          f"{_interleaved(baseline)} |")
     changes = {}
     for rule, stand_ins in ablations(ordering).items():
         results, changed = {}, []
@@ -609,7 +619,7 @@ def ablate(args):
         better = sum(delta is not None and delta > 0 for _, delta in changed)
         worse = sum(delta is not None and delta < 0 for _, delta in changed)
         print(f"| {rule} | {len(changed)} | {better} | {worse} | {_percent(s['median'])} | "
-              f"{s['interleaved_pages']} |")
+              f"{_interleaved(s)} |")
         changes[rule] = changed
     print()
     for rule, changed in changes.items():
@@ -621,6 +631,19 @@ def ablate(args):
 
 def _percent(value):
     return "–" if value is None else f"{value:.1%}"
+
+
+def _mark(page):
+    """`*` for an interleaved page, `*?` when only the fallback says so (#123)."""
+    if not page["interleaved_sections"]:
+        return ""
+    return "*?" if page["interleaved_sections"] == page["interleaved_fallback_sections"] else "*"
+
+
+def _interleaved(summary):
+    """Interleaved pages, with those flagged only through the fallback, e.g. `3 (1?)`."""
+    doubtful = summary["interleaved_fallback_pages"]
+    return f"{summary['interleaved_pages']}" + (f" ({doubtful}?)" if doubtful else "")
 
 
 def score(args):
@@ -666,7 +689,7 @@ def score(args):
         size = sum(sizes[name].values()) / 1024 ** 2 if sizes.get(name) else None
         print(f"| `{name}` | {s['pages']} | {_percent(s['median'])} | {_percent(s['mean'])} | "
               f"{_percent(s['min'])} | {_percent(s['median_common'])} | "
-              f"{s['interleaved_pages']} | {s['full_width_misplaced']} / "
+              f"{_interleaved(s)} | {s['full_width_misplaced']} / "
               f"{s['full_width_duplicated']} / {s['full_width_unmatched']} of {s['full_width']} | "
               f"{s['unmatched']} of {s['eligible']} | {s['duplicated']} | "
               f"{failed if name in checks else '–'} | "
@@ -681,7 +704,7 @@ def score(args):
             if page is None:
                 cells.append("–")
                 continue
-            mark = "*" if page["interleaved_sections"] else ""
+            mark = _mark(page)
             cells.append(f"{_percent(page['accuracy'])}{mark}")
         print(f"| {spec['id']} | {spec['layout']} | " + " | ".join(cells) + " |")
 
