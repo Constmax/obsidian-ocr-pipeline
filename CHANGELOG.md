@@ -36,6 +36,11 @@ plugin folder.
 
 ### Fixed
 
+- `install-paddle.sh` installs PaddleOCR again on a Stage-1 venv built from
+  the lockfile: the plugin's `[fast]` extra accepted only
+  `pyobjc-framework-Vision` below 13, the lock pins 13.1, so `setup.sh` ended
+  with "PaddleOCR not ready". A test now checks the plugin's ranges against
+  the lock (#278).
 - The Stage-1 CLIs no longer abort on Linux before OCR: the RAM-based jobs
   default reads `/proc/meminfo` where `sysctl hw.memsize` does not exist.
 

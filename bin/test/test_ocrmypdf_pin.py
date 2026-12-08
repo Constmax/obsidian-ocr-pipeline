@@ -6,7 +6,10 @@ the PaddleOCR plugin's dependency, the tests that need the private renderer)
 must name the same one; setup.sh must name none and install the lock.
 """
 import re
+import tomllib
 from pathlib import Path
+
+from packaging.requirements import Requirement
 
 REPO = Path(__file__).resolve().parents[2]
 LOCK = REPO / "requirements" / "ocrmypdf.lock"
@@ -54,3 +57,22 @@ def test_setup_installs_the_lock_without_upgrading():
     assert "--require-hashes" in setup
     assert "ocrmypdf==" not in setup
     assert not re.search(r"pip install[^\n]* -U\b", setup)
+
+
+def test_the_paddle_plugin_accepts_every_locked_version_it_depends_on():
+    """install-paddle.sh installs the plugin with the venv's packages as
+    constraints (#72): a range that excludes a locked version cannot install
+    (#278, pyobjc 13.1 against <13)."""
+    project = tomllib.loads((REPO / "ocrmypdf_paddle" / "pyproject.toml").read_text())["project"]
+    requirements = [Requirement(text) for text in project["dependencies"]]
+    requirements += [Requirement(text) for extra in project["optional-dependencies"].values()
+                     for text in extra]
+    pins = {name.replace("_", "-"): version for name, version in _pins(LOCK).items()}
+    checked = 0
+    for requirement in requirements:
+        name = requirement.name.lower().replace("_", "-")
+        if name in pins:
+            checked += 1
+            assert requirement.specifier.contains(pins[name]), (
+                f"ocrmypdf_paddle needs {requirement}, the lock pins {name}=={pins[name]}")
+    assert checked >= 2  # ocrmypdf and pyobjc-framework-vision
