@@ -88,7 +88,7 @@ def test_usage_errors_stay_usage_errors(box):
 def test_a_run_with_unready_paddle_fails_before_ocr(box):
     """Before #73 the plugin loaded, the run failed, and Apple silently took over."""
     _write(box.work, {"a.pdf": "a"})
-    result = box.run("pdf-combine.sh", "out", "--engine", "paddle",
+    result = box.run("--engine", "paddle",
                      apple="1", paddle="1", paddle_unready="rapidocr==3.9.2 is not installed")
 
     assert result.returncode == 1, result.stdout
@@ -149,7 +149,7 @@ def test_a_run_without_tesseract_fails_before_ocr(box, tmp_path):
     _remove_tesseract(box, tmp_path)
     _write(box.work, {"a.pdf": "a"})
 
-    result = box.run("pdf-combine.sh", "out", apple="1")
+    result = box.run(apple="1")
 
     assert result.returncode == 1, result.stdout
     assert "❌ Missing tools: tesseract" in result.stderr

@@ -1,30 +1,23 @@
 #!/bin/bash
 # ============================================================
-# pdf-lib.sh — Shared library for pdf-auto, pdf-workflow, pdf-combine
+# pdf-lib.sh — the OCR step of reprocess-raw
 # ============================================================
-# Source this file in the other scripts:
+# Sourced by reprocess-raw.sh:
 #   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 #   source "$SCRIPT_DIR/pdf-lib.sh"
 #
 # Provides:
-#   - Defaults & constants
-#   - Common option parsing
-#   - Dependency + engine detection
-#   - Ghostscript downscaling (Bicubic)
-#   - OCR args construction
-#   - Post-OCR quality gate with auto-retry
-#   - run_pdf_pipeline: the merge-to-OCR sequence all three CLIs share
+#   - Defaults & option parsing (--engine, --paddle-mode, --jobs,
+#     --no-quality-gate)
+#   - Dependency + engine detection, `--check-engine`
+#   - OCR args construction: a text layer only, pages kept as they are
+#   - Post-OCR quality gate with the engine fallback
+#   - ocr_text_layer: one PDF in, the same PDF with a text layer out
 # ============================================================
 
 # ── Defaults ────────────────────────────────────────────────
-DEFAULT_DPI=300          # Tesseract sweet spot; was 200 — too low for fine print
 DEFAULT_JOBS=2
-FAST_DPI=200             # --fast floor: never below 200 with tesseract
-FAST_JOBS=1
-DOWNSAMPLE_TYPE="Bicubic"  # was /Subsample — smears text edges
-JPEG_QFACTOR=1.6         # JPEG QFactor of downscaled images: -32 % at equal OCR confidence (#201)
-PIXEL_PAGE_MIN_PT=1263   # Longer page side in pts above which fix_mediabox refits a page (1.5 × A4 height, #219)
-MAX_IMAGE_MPIXELS=400    # ocrmypdf --max-image-mpixels safety net (Default 250) for inputs without fix_mediabox
+MAX_IMAGE_MPIXELS=400    # ocrmypdf --max-image-mpixels (Default 250): pixel-sized pages are not refitted
 
 # ── Global state (set by callers or detect_*) ───────────────
 APPLE_AVAILABLE=false
@@ -33,24 +26,17 @@ PADDLE_PROBLEM=""         # why an installed PaddleOCR cannot run (set by detect
 RESOLVED_ENGINE=""        # apple|tesseract|paddle — the one engine state (set by resolve_engine)
 ENGINE_DESC=""            # RESOLVED_ENGINE for humans, e.g. "Apple Vision (auto)"
 OCR_RESULT_DESC=""        # Engine behind the last OCR result, with fallback (set by ocr_with_retry)
-OCR_FALLBACK=false        # true when the last OCR result came from a fallback engine
 OCR_GATE_FAILED=false     # true when an attempt of ocr_with_retry produced a result that failed the gate
 QUALITY_FAIL_REASON=""    # Metric the last quality_check failed on (set by quality_check)
-FALLBACK_COUNT=0          # Results from a fallback engine in this run (pdf-auto summary)
-HAS_JBIG2=false
-HAS_PNGQUANT=false
-HAS_UNPAPER=false
-OPTIMIZE_LEVEL=1
 ENGINE="auto"             # --engine flag
 PADDLE_MODE=""            # --paddle-mode flag (accurate|fast; only with --engine paddle); `auto` sets fast
-TARGET_DPI=$DEFAULT_DPI
-DPI_SET=false             # true once --dpi was given (even with the default value)
 JOBS=$DEFAULT_JOBS
 JOBS_SET=false            # true once --jobs was given (even with the default value)
 NO_QUALITY_GATE=false     # --no-quality-gate flag
-MIN_AVERAGE_CHARS=200     # --min-average-chars: the gate's floor for characters per page on average
-TEXT_ONLY=false           # --text-only flag: add a text layer, keep the pages (reprocess-raw --in-place)
-PIPELINE_PAGES=""         # Page count of the merged input (set by run_pdf_pipeline)
+# The gate's floor for characters per page on average. The B5 gate of
+# reprocess-raw checks every page, so the average only has to catch a result
+# with (next to) no text: slide decks stay far under 200 (#218).
+MIN_AVERAGE_CHARS=1
 
 # ════════════════════════════════════════════════════════════
 #  OPTION PARSING
@@ -73,12 +59,12 @@ require_option_value() {
 }
 
 # parse_common_option "$@"
-# Parses the option at $1 if it is shared by all three CLIs, validates its
-# value and sets OPTION_SHIFT to the number of arguments consumed. Any other
-# option is a usage error, so call this from the CLI's fallback case branch:
+# Parses an OCR option at $1, validates its value and sets OPTION_SHIFT to the
+# number of arguments consumed. Any other option is a usage error, so call
+# this from the CLI's fallback case branch:
 #   *) parse_common_option "$@"; shift "$OPTION_SHIFT" ;;
-# ENGINE, PADDLE_MODE, NO_QUALITY_GATE and OPTION_SHIFT are read by the CLIs — usage is
-# not seen by shellcheck in pdf-lib.sh.
+# ENGINE and OPTION_SHIFT are read by reprocess-raw, which shellcheck does
+# not see from here.
 # shellcheck disable=SC2034
 parse_common_option() {
     OPTION_SHIFT=1
@@ -97,13 +83,6 @@ parse_common_option() {
                 *) usage_error "--paddle-mode must be 'accurate' or 'fast', got '$2'" ;;
             esac
             OPTION_SHIFT=2 ;;
-        --dpi)
-            require_option_value "$@"
-            case "$2" in
-                *[!0-9]*) usage_error "--dpi must be a whole number (0 = off), got '$2'" ;;
-            esac
-            TARGET_DPI=$((10#$2)); DPI_SET=true
-            OPTION_SHIFT=2 ;;
         --jobs)
             require_option_value "$@"
             case "$2" in
@@ -114,15 +93,7 @@ parse_common_option() {
             fi
             JOBS=$((10#$2)); JOBS_SET=true
             OPTION_SHIFT=2 ;;
-        --text-only)         TEXT_ONLY=true ;;
         --no-quality-gate)   NO_QUALITY_GATE=true ;;
-        --min-average-chars)
-            require_option_value "$@"
-            case "$2" in
-                *[!0-9]*) usage_error "--min-average-chars must be a whole number, got '$2'" ;;
-            esac
-            MIN_AVERAGE_CHARS=$((10#$2))
-            OPTION_SHIFT=2 ;;
         *) usage_error "Unknown option: $1" ;;
     esac
 }
@@ -293,26 +264,9 @@ fallback_engine() {
     return 0
 }
 
-# detect_optimizers
-# Sets HAS_JBIG2, HAS_PNGQUANT, HAS_UNPAPER, OPTIMIZE_LEVEL.
-detect_optimizers() {
-    HAS_JBIG2=false; HAS_PNGQUANT=false; HAS_UNPAPER=false
-    command -v jbig2    >/dev/null 2>&1 && HAS_JBIG2=true
-    command -v pngquant >/dev/null 2>&1 && HAS_PNGQUANT=true
-    command -v unpaper  >/dev/null 2>&1 && HAS_UNPAPER=true
-
-    if [ "$HAS_PNGQUANT" = true ] && [ "$HAS_JBIG2" = true ]; then
-        OPTIMIZE_LEVEL=3
-    elif [ "$HAS_PNGQUANT" = true ]; then
-        OPTIMIZE_LEVEL=2
-    else
-        OPTIMIZE_LEVEL=1
-    fi
-}
-
 # detect_safe_jobs
 # Sets JOBS based on available RAM to prevent OOM on low-memory machines.
-# Called by lib_init when neither --jobs nor --fast chose JOBS. macOS answers
+# Called by lib_init when --jobs did not choose JOBS. macOS answers
 # `sysctl -n hw.memsize`; Linux has no such key and reads /proc/meminfo.
 detect_safe_jobs() {
     local ram_gb meminfo="${PDF_LIB_MEMINFO:-/proc/meminfo}"
@@ -330,167 +284,36 @@ detect_safe_jobs() {
 }
 
 # ════════════════════════════════════════════════════════════
-#  PRE-OCR PROCESSING
-# ════════════════════════════════════════════════════════════
-
-# fix_mediabox <input.pdf> <output.pdf>
-# Corrects page MediaBoxes from pixel dimensions (72 PPI metadata) to A4.
-# Problem: Some PDFs have MediaBox set to image pixel dimensions
-# (e.g. 2439×3413 pts), which means ocrmypdf rasterizes at
-# insane sizes (144 MP at 300 DPI). Checked per page: only a page whose
-# longer side is above PIXEL_PAGE_MIN_PT is refitted; slides and landscape
-# A4 keep their size (#219).
-# Returns 0; output is guaranteed to exist (copy if no fix needed).
-fix_mediabox() {
-    local input="$1" output="$2"
-    local total count oversized
-
-    # "<pages> <oversized> <oversized pages, comma-separated>"; pdfinfo clamps -l.
-    read -r total count oversized < <(pdfinfo -f 1 -l 999999 "$input" 2>/dev/null | awk -v min="$PIXEL_PAGE_MIN_PT" '
-        /^Page +[0-9]+ size:/ {
-            n++
-            if (($4 > $6 ? $4 : $6) > min) { m++; list = list sep $2; sep = "," }
-        }
-        END { print n + 0, m + 0, list }')
-    if [ -z "$oversized" ]; then
-        cp "$input" "$output"
-        return 0
-    fi
-
-    echo "   📐 MediaBox fix: $count of $total pages pixel-sized → A4 (595×842 pts)"
-
-    # All pages oversized: one pass. Otherwise refit only those pages, then
-    # put them back between the others (the original stays the primary
-    # input, so its outline and document-level objects survive).
-    local fitted="$output"
-    local page_list=()
-    if [ "$count" -lt "$total" ]; then
-        fitted="$output.fit.pdf"
-        page_list=("-sPageList=$oversized")
-    fi
-    gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.7 \
-       -dNOPAUSE -dQUIET -dBATCH \
-       -dPDFFitPage \
-       -dDEVICEWIDTHPOINTS=595 -dDEVICEHEIGHTPOINTS=842 \
-       ${page_list[@]+"${page_list[@]}"} \
-       -sOutputFile="$fitted" \
-       "$input" 2>/dev/null
-
-    if [ "$fitted" != "$output" ] && [ -f "$fitted" ]; then
-        local pages=() page next=1 status=0
-        for ((page = 1; page <= total; page++)); do
-            case ",$oversized," in
-                *",$page,"*) pages+=("$fitted" "$next"); next=$((next + 1)) ;;
-                *) pages+=("$input" "$page") ;;
-            esac
-        done
-        # Exit 3: written, with warnings (common on damaged scans).
-        qpdf "$input" --pages "${pages[@]}" -- "$output" 2>/dev/null || status=$?
-        rm -f "$fitted"
-        if [ "$status" -ne 0 ] && [ "$status" -ne 3 ]; then rm -f "$output"; fi
-    fi
-
-    if [ ! -f "$output" ]; then
-        echo "   ⚠️  MediaBox fix failed, continuing with original"
-        cp "$input" "$output"
-    fi
-    return 0
-}
-
-# gs_downscale <input.pdf> <output.pdf> [dpi]
-# Downscales a PDF using Ghostscript with Bicubic resampling. <dpi> is an
-# exact limit: images above it are resampled to it (threshold 1.0, not
-# Ghostscript's 1.5) and re-encoded as JPEG at JPEG_QFACTOR. JPEG images at
-# or below it pass through unchanged; other images are re-encoded by
-# Ghostscript, at the same QFactor (#201).
-# Returns 0 on success; output path is guaranteed to exist on success.
-gs_downscale() {
-    local input="$1" output="$2" dpi="${3:-$TARGET_DPI}"
-    local size_before size_after
-
-    if [ "$dpi" -le 0 ]; then
-        cp "$input" "$output"
-        return 0
-    fi
-
-    size_before=$(du -h "$input" 2>/dev/null | cut -f1)
-
-    gs -sDEVICE=pdfwrite \
-       -dCompatibilityLevel=1.4 \
-       -dNOPAUSE -dQUIET -dBATCH \
-       -dDownsampleColorImages=true \
-       -dColorImageResolution="$dpi" \
-       -dColorImageDownsampleType=/"$DOWNSAMPLE_TYPE" \
-       -dDownsampleGrayImages=true \
-       -dGrayImageResolution="$dpi" \
-       -dGrayImageDownsampleType=/"$DOWNSAMPLE_TYPE" \
-       -dDownsampleMonoImages=true \
-       -dMonoImageResolution="$dpi" \
-       -dMonoImageDownsampleType=/"$DOWNSAMPLE_TYPE" \
-       -dColorImageDownsampleThreshold=1.0 \
-       -dGrayImageDownsampleThreshold=1.0 \
-       -dMonoImageDownsampleThreshold=1.0 \
-       -sOutputFile="$output" \
-       -c "<< /ColorACSImageDict << /QFactor $JPEG_QFACTOR /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2] >>
-             /GrayACSImageDict << /QFactor $JPEG_QFACTOR /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2] >>
-          >> setdistillerparams" \
-       -f "$input" 2>/dev/null
-
-    if [ -f "$output" ]; then
-        size_after=$(du -h "$output" 2>/dev/null | cut -f1)
-        echo "   🔽 Downscaling to $dpi DPI ($DOWNSAMPLE_TYPE): $size_before → $size_after"
-        return 0
-    else
-        echo "   ⚠️  Downscaling failed, continuing with original"
-        cp "$input" "$output"
-        return 0  # non-fatal
-    fi
-}
-
-# Deskews all pages of a PDF using ocrmypdf with a 0-second OCR timeout.
-# This performs image deskewing but skips embedding a text layer.
-
-# ════════════════════════════════════════════════════════════
 #  OCR EXECUTION
 # ════════════════════════════════════════════════════════════
 
-# build_ocr_args <output_var_name> [--engine E] [--force-ocr] [--clean]
-# Builds the ocrmypdf argument array for engine E (default RESOLVED_ENGINE).
+# build_ocr_args <output_var_name> [--engine E]
+# Builds the ocrmypdf argument array for engine E (default RESOLVED_ENGINE):
+# a text layer only. --skip-text keeps pages that already carry text as they
+# are, no --rotate-pages or --deskew keeps every page image and /Rotate
+# (#180), --optimize 0 leaves the images alone.
 # Sets the variable named by $1 to the array of arguments.
 build_ocr_args() {
     local outvar="$1"; shift
     local engine="$RESOLVED_ENGINE"
-    local use_clean=false
-    local skip_text="--skip-text"
     while [ $# -gt 0 ]; do
         case "$1" in
-            --engine)    engine="$2"; shift 2 ;;
-            --force-ocr) skip_text="--force-ocr"; shift ;;
-            --clean)     use_clean=true; shift ;;
+            --engine) engine="$2"; shift 2 ;;
             *) shift ;;
         esac
     done
 
+    # PaddleOCR runs one OCR job: parallel workers each load the models.
+    local jobs="$JOBS"
+    [ "$engine" = paddle ] && jobs=1
     # --output-type pdf: the default PDF/A conversion runs Ghostscript over
     # the whole file, which drops annotations and splits an existing text
     # layer into one font per glyph (#210).
     local args=(
         -l deu
-        "$skip_text"
+        --skip-text
         --output-type pdf
-    )
-    # --text-only keeps the pages as they are, /Rotate included (#180).
-    if [ "$TEXT_ONLY" = false ]; then
-        args+=(--rotate-pages --deskew)
-    fi
-    # PaddleOCR runs one OCR job: parallel workers each load the models.
-    local jobs="$JOBS"
-    [ "$engine" = paddle ] && jobs=1
-    # --optimize 0 leaves the page images as they are.
-    local optimize="$OPTIMIZE_LEVEL"
-    [ "$TEXT_ONLY" = true ] && optimize=0
-    args+=(
-        --optimize "$optimize"
+        --optimize 0
         --jobs "$jobs"
         --max-image-mpixels "$MAX_IMAGE_MPIXELS"
     )
@@ -502,11 +325,7 @@ build_ocr_args() {
         paddle)
             args=(--plugin ocrmypdf_paddle --paddle-mode "${PADDLE_MODE:-fast}" "${args[@]}") ;;
         tesseract)
-            args+=(--tesseract-pagesegmode 1)
-            # --clean only cleans the OCR input, but --text-only runs no unpaper at all.
-            if [ "$use_clean" = true ] && [ "$HAS_UNPAPER" = true ] && [ "$TEXT_ONLY" = false ]; then
-                args+=(--clean)
-            fi ;;
+            args+=(--tesseract-pagesegmode 1) ;;
     esac
 
     # Indirect assignment: set the caller's variable (%q keeps paths with spaces whole)
@@ -517,8 +336,7 @@ build_ocr_args() {
 # run_ocr <input.pdf> <output.pdf> <ocr-args-array-name>
 # Runs ocrmypdf with the given arguments.
 # The array is passed by name for bash 3.2 compatibility.
-# --max-image-mpixels is baked into the args by build_ocr_args — generous for
-# edge cases; after fix_mediabox, A4@300 DPI ≈ 8.7 MP/page.
+# --max-image-mpixels is baked into the args by build_ocr_args.
 # Returns 0 on success, non-zero on failure.
 run_ocr() {
     local input="$1" output="$2" array_name="$3"
@@ -533,8 +351,7 @@ run_ocr() {
 # Checks OCR quality of a PDF. Exits 0 if OK, 1 if garbage, with
 # QUALITY_FAIL_REASON set to the failed metric.
 # Metrics:
-#   1. chars/page on average ≥ MIN_AVERAGE_CHARS (--min-average-chars,
-#      default 200)
+#   1. chars/page on average ≥ MIN_AVERAGE_CHARS (1)
 #   2. garbage_score < 0.40 (column-mixing / symbol corruption)
 quality_check() {
     local pdf="$1" threshold="$MIN_AVERAGE_CHARS"
@@ -642,9 +459,8 @@ print(total, isolated, mixed_case, digit_alpha)
 
 # _ocr_attempt <input.pdf> <output.pdf> <args_array_name>
 # Internal: one OCR run plus the quality gate. Returns 0 if <output.pdf>
-# passed; otherwise 1 with OCR_FAIL_REASON set. A result that failed the gate
-# stays at <output.pdf> (the best effort) and sets OCR_GATE_FAILED; a failed
-# run leaves none.
+# passed; otherwise 1 with OCR_FAIL_REASON set, and OCR_GATE_FAILED when the
+# run produced a result that failed the gate.
 _ocr_attempt() {
     local input="$1" output="$2" args_name="$3"
     if ! run_ocr "$input" "$output" "$args_name"; then
@@ -661,48 +477,30 @@ _ocr_attempt() {
     return 1
 }
 
-# ocr_with_retry <pre_ocr.pdf> <output.pdf> <args_array_name>
+# ocr_with_retry <pre_ocr.pdf> <output.pdf> <args_array_name> <scratch_dir>
 # Runs OCR with RESOLVED_ENGINE, checks quality and walks the fallback
 # matrix on failure (issue #70):
 #   Apple Vision → Tesseract
 #   Tesseract    → Apple Vision
 #   PaddleOCR    → Apple Vision → Tesseract (Tesseract alone without Apple
 #                  Vision)
-# An engine switch rebuilds the args with the first attempt's text handling:
-# every attempt reads <pre_ocr.pdf>, never an earlier result, so there is no
-# earlier text layer to clear, and --force-ocr would rasterize born-digital
-# pages (#215). Every switch is printed on stderr with its reason. Sets
-# OCR_RESULT_DESC and OCR_FALLBACK for the summary. <args_array_name> is
-# passed by name (bash 3.2).
-# Returns 0 if the final result passes quality, 1 if all attempts fail
-# (<output.pdf> then holds the best effort, if any). OCR_GATE_FAILED tells
-# whether any attempt produced a result (QUALITY_FAIL_REASON: why the last
-# one failed the gate) or every run failed.
+# Every attempt reads <pre_ocr.pdf> with --skip-text, never an earlier
+# result, so there is no earlier text layer to clear (#215). Every switch is
+# printed on stderr with its reason. Sets OCR_RESULT_DESC for the summary.
+# <args_array_name> is passed by name (bash 3.2).
+# Returns 0 and writes <output.pdf> if an attempt passes the gate, otherwise
+# returns 1 and writes nothing. OCR_GATE_FAILED tells whether any attempt
+# produced a result (QUALITY_FAIL_REASON: why the last one failed the gate)
+# or every run failed.
 #
-# Scratch files are placed in $WORK_DIR (set by the caller, cleaned via its
-# EXIT trap) rather than next to $output — otherwise an interrupted run can
-# leave a "<output>.tmp_qc.pdf" behind, which ends in .pdf and gets picked up
-# as an input on the next run.
+# Scratch files are placed in <scratch_dir> (the caller removes it) rather
+# than next to $output — otherwise an interrupted run can leave a
+# "<output>.tmp_qc.pdf" behind in the vault.
 ocr_with_retry() {
-    local input="$1" output="$2" args_name="$3"
-
-    local scratch_dir="${WORK_DIR:-}"
-    local own_scratch_dir=false
-    if [ -z "$scratch_dir" ]; then
-        scratch_dir=$(mktemp -d)
-        own_scratch_dir=true
-    fi
+    local input="$1" output="$2" args_name="$3" scratch_dir="$4"
     local ocr_tmp="$scratch_dir/ocr_retry_tmp_qc.pdf"
     local engine="$RESOLVED_ENGINE" status=1
-    # An engine switch repeats the caller's text handling (#215).
-    local text_flag="--skip-text" _arg
-    eval "_orig_args=(\"\${${args_name}[@]}\")"
-    # shellcheck disable=SC2154  # assigned via the eval string above
-    for _arg in "${_orig_args[@]}"; do
-        [ "$_arg" = "--force-ocr" ] && text_flag="--force-ocr"
-    done
     OCR_RESULT_DESC="$ENGINE_DESC"
-    OCR_FALLBACK=false
     OCR_FAIL_REASON=""
     OCR_GATE_FAILED=false
     QUALITY_FAIL_REASON=""
@@ -720,12 +518,11 @@ ocr_with_retry() {
             to=$(engine_label "$fallback")
             echo "   🔄 Fallback: $from → $to ($OCR_FAIL_REASON)" >&2
             OCR_RESULT_DESC="$to (fallback from $from: $OCR_FAIL_REASON)"
-            OCR_FALLBACK=true
             # retry_args is passed by name to build_ocr_args/run_ocr
             # (pass-by-name, bash 3.2) — usage is not seen by shellcheck.
             # shellcheck disable=SC2034
             local retry_args=()
-            build_ocr_args retry_args --engine "$fallback" "$text_flag" --clean
+            build_ocr_args retry_args --engine "$fallback"
             if _ocr_attempt "$input" "$ocr_tmp" retry_args; then
                 status=0
             # PaddleOCR fast reads with Apple Vision too, so its chain ends on
@@ -734,7 +531,7 @@ ocr_with_retry() {
                 to=$(engine_label tesseract)
                 echo "   🔄 Fallback: $(engine_label apple) → $to ($OCR_FAIL_REASON)" >&2
                 OCR_RESULT_DESC="$to (fallback from $from: $OCR_FAIL_REASON)"
-                build_ocr_args retry_args --engine tesseract "$text_flag" --clean
+                build_ocr_args retry_args --engine tesseract
                 if _ocr_attempt "$input" "$ocr_tmp" retry_args; then
                     status=0
                 fi
@@ -742,143 +539,68 @@ ocr_with_retry() {
         fi
     fi
 
-    if [ "$status" -ne 0 ]; then
-        echo "   ⚠️  All OCR attempts exhausted — using best-effort result"
-        OCR_FALLBACK=false
-        OCR_RESULT_DESC="$ENGINE_DESC"
-    fi
-    # Save the last attempt even if its quality check failed; last resort:
-    # the input as-is.
-    if [ -f "$ocr_tmp" ]; then
-        mv "$ocr_tmp" "$output"
-    elif [ "$status" -ne 0 ]; then
-        cp "$input" "$output"
-    fi
-    [ "$own_scratch_dir" = true ] && rm -rf "$scratch_dir"
-    return "$status"
+    [ "$status" -eq 0 ] || return 1
+    mv "$ocr_tmp" "$output"
 }
 
 # ════════════════════════════════════════════════════════════
-#  PIPELINE
+#  TEXT LAYER
 # ════════════════════════════════════════════════════════════
 
-# run_pdf_pipeline [--force-ocr] [--no-clean] <output.pdf> <input.pdf>...
-# The one merge-to-OCR sequence of pdf-auto, pdf-combine and pdf-workflow
-# (issue #50): merge the inputs in the given order, fix the MediaBox,
-# downscale, OCR with the quality gate (unless NO_QUALITY_GATE) and publish
-# the result.
-# The CLIs only find and group their inputs.
+# ocr_text_layer <input.pdf> <output.pdf>
+# OCR of one PDF into a text layer, with the quality gate (unless
+# NO_QUALITY_GATE), then <output.pdf> is published. Intermediate files live
+# in a run folder under $WORK_DIR (the caller's, which its EXIT trap removes
+# on interrupt), removed on every return. <output.pdf> is renamed into place
+# last, so it is the finished file or absent.
 #
-# Options are the OCR flags that differ between the CLIs: --force-ocr
-# replaces --skip-text, --no-clean leaves out unpaper's --clean.
-#
-# Temporary files: every intermediate, including the quality gate's
-# retries, lives in one run folder under $WORK_DIR (the caller's, which its
-# EXIT trap removes on interrupt). The run folder is removed on every return. The result is renamed onto <output.pdf> last, so
-# <output.pdf> is the finished file or absent.
-#
-# Sets PIPELINE_PAGES to the page count of the merged input, and
-# OCR_RESULT_DESC to the engine behind the result (with any fallback, see
-# ocr_with_retry). Returns 0 when
-# <output.pdf> was written; otherwise prints a ❌ line, removes
-# <output.pdf> and returns 1. Callers run it in a condition (`if`, `||`),
-# where `set -e` is off, so every step is checked explicitly.
-run_pdf_pipeline() {
-    # Read by _pdf_pipeline_steps (bash locals are dynamically scoped).
-    local pipeline_force_ocr=false pipeline_clean=true
-    while [ $# -gt 0 ]; do
-        case "$1" in
-            --force-ocr) pipeline_force_ocr=true; shift ;;
-            --no-clean)  pipeline_clean=false; shift ;;
-            *) break ;;
-        esac
-    done
-    local output="$1"; shift
-
+# Sets OCR_RESULT_DESC to the engine behind the result (with any fallback,
+# see ocr_with_retry). Returns 0 when <output.pdf> was written; otherwise
+# prints a ❌ line that names the cause (the plugin shows the last one,
+# #217), removes <output.pdf> and returns 1. Call it in a condition (`if`,
+# `||`), where `set -e` is off, so every step is checked explicitly.
+ocr_text_layer() {
+    local input="$1" output="$2"
     local run_dir status=0
-    run_dir=$(mktemp -d "${WORK_DIR:?}/pipeline.XXXXXX") || {
+    run_dir=$(mktemp -d "${WORK_DIR:?}/ocr.XXXXXX") || {
         echo "   ❌ Cannot create a work folder in $WORK_DIR"; return 1
     }
-    _pdf_pipeline_steps "$run_dir" "$output" "$@" || status=1
+    _ocr_text_layer_steps "$run_dir" "$input" "$output" || status=1
     rm -rf "$run_dir"
     [ "$status" -eq 0 ] || rm -f "$output"
     return "$status"
 }
 
-# _pdf_pipeline_steps <run_dir> <output.pdf> <input.pdf>...
-# Internal: the steps of run_pdf_pipeline, which owns cleanup.
-_pdf_pipeline_steps() {
-    local run_dir="$1" output="$2"; shift 2
-
-    # ── Merge ──
-    local merged="$run_dir/merged.pdf"
-    if [ $# -eq 1 ]; then
-        cp "$1" "$merged" || { echo "   ❌ Cannot read $1"; return 1; }
-    elif ! qpdf --empty --pages "$@" -- "$merged"; then
-        echo "   ❌ Merging $# files failed (qpdf)"; return 1
-    fi
-    local npages_status=0
-    PIPELINE_PAGES=$(qpdf --show-npages "$merged" 2>/dev/null) || npages_status=$?
-    # Exit 3: the count was printed, with warnings (common on damaged scans).
-    if [ "$npages_status" -ne 0 ] && [ "$npages_status" -ne 3 ]; then
-        PIPELINE_PAGES="?"
-    fi
-    echo "   🔗 Merged $# file(s): $PIPELINE_PAGES pages"
-
-    # ── MediaBox fix, then downscale ──
-    # The fix must come first: oversized pages rasterize at 140 MP at 300 DPI.
-    # --text-only keeps Ghostscript off the pages: it drops annotations whose
-    # appearance stream it cannot read (#243) and re-encodes images.
-    local pre_ocr="$merged"
-    if [ "$TEXT_ONLY" = true ]; then
-        echo "   ⏭️  Text layer only: pages kept as they are"
-    else
-        pre_ocr="$run_dir/fixed.pdf"
-        fix_mediabox "$merged" "$pre_ocr"
-        if [ "$TARGET_DPI" -gt 0 ]; then
-            gs_downscale "$pre_ocr" "$run_dir/downscaled.pdf" "$TARGET_DPI"
-            pre_ocr="$run_dir/downscaled.pdf"
-        else
-            echo "   ⏭️  Downscaling skipped (--dpi 0)"
-        fi
-    fi
-
-    local flags=()
-    if [ "$pipeline_force_ocr" = true ]; then flags+=(--force-ocr); fi
-    if [ "$pipeline_clean" = true ]; then flags+=(--clean); fi
-
-    # ── OCR with quality gate ──
-    # ocr_args is passed by name to build_ocr_args/run_ocr
+# _ocr_text_layer_steps <run_dir> <input.pdf> <output.pdf>
+# Internal: the steps of ocr_text_layer, which owns cleanup.
+_ocr_text_layer_steps() {
+    local run_dir="$1" input="$2" output="$3"
+    # ocr_args is passed by name to run_ocr/ocr_with_retry
     # (pass-by-name, bash 3.2) — usage is not seen by shellcheck.
     # shellcheck disable=SC2034
     local ocr_args
-    build_ocr_args ocr_args ${flags[@]+"${flags[@]}"}
+    build_ocr_args ocr_args
     local result="$run_dir/ocr.pdf"
     if [ "$NO_QUALITY_GATE" = true ]; then
         echo "   🔤 OCR: $ENGINE_DESC"
-        # Read by the CLIs' summaries, which shellcheck does not see here.
+        # Read by reprocess-raw's summary, which shellcheck does not see here.
         # shellcheck disable=SC2034
         OCR_RESULT_DESC="$ENGINE_DESC"
-        OCR_FALLBACK=false
-        if ! run_ocr "$pre_ocr" "$result" ocr_args; then
+        if ! run_ocr "$input" "$result" ocr_args; then
             echo "   ❌ OCR failed — no file written"; return 1
         fi
-    else
-        # WORK_DIR for this call only: the retries' scratch files land in the
-        # run folder, not in the caller's WORK_DIR.
-        # ocr_with_retry returns 1 when no attempt passed the gate.
-        if ! WORK_DIR="$run_dir" ocr_with_retry "$pre_ocr" "$result" ocr_args; then
-            # The plugin shows the last ❌ line: it names the cause (#217).
-            if [ "$OCR_GATE_FAILED" = true ]; then
-                echo "   ❌ Quality gate failed: $QUALITY_FAIL_REASON — no file written"
-            else
-                echo "   ❌ OCR failed on every attempt — no file written"
-            fi
-            return 1
+    elif ! ocr_with_retry "$input" "$result" ocr_args "$run_dir"; then
+        # Not `WORK_DIR=... ocr_with_retry`: a trap that runs during the call
+        # would see that WORK_DIR and leave the caller's behind. Returns 1
+        # when no attempt passed the gate.
+        if [ "$OCR_GATE_FAILED" = true ]; then
+            echo "   ❌ Quality gate failed: $QUALITY_FAIL_REASON — no file written"
+        else
+            echo "   ❌ OCR failed on every attempt — no file written"
         fi
+        return 1
     fi
 
-    # ── Publish ──
     # Moved beside the output first (the run folder may be on another
     # volume), then renamed: <output> is never a half-copied file.
     local staged="$output.partial"
@@ -886,28 +608,6 @@ _pdf_pipeline_steps() {
         rm -f "$staged"
         echo "   ❌ Cannot write $output"; return 1
     fi
-    if [ "$OCR_FALLBACK" = true ]; then
-        FALLBACK_COUNT=$((FALLBACK_COUNT + 1))
-    fi
-}
-
-# ════════════════════════════════════════════════════════════
-#  OUTPUT HELPERS
-# ════════════════════════════════════════════════════════════
-
-print_summary() {
-    local success="$1" fail="$2" output_dir="$3"
-    echo ""
-    echo "═══════════════════════════════════════════"
-    echo "✅ Batch complete"
-    echo "═══════════════════════════════════════════"
-    echo "🧠 Engine:      $ENGINE_DESC"
-    echo "📊 Successful: $success"
-    if [ "$FALLBACK_COUNT" -gt 0 ]; then
-        echo "🔄 Fallbacks:  $FALLBACK_COUNT (engine switched after a failure, see above)"
-    fi
-    [ "$fail" -gt 0 ] && echo "❌ Failed: $fail"
-    echo "📁 Output:     $output_dir"
 }
 
 # ════════════════════════════════════════════════════════════
@@ -950,11 +650,11 @@ check_engine() {
     exit 0
 }
 
-# lib_init <engine_string> [--fast]
-# One-shot: dependency check + engine resolve + optimizer detection.
-# Call this once per script after argument parsing.
+# lib_init <engine_string>
+# One-shot: dependency check + engine resolve + jobs default.
+# Call this once after argument parsing.
 lib_init() {
-    local engine="${1:-auto}" fast="${2:-false}"
+    local engine="${1:-auto}"
 
     # A usage error, so it comes before any check or processing.
     require_paddle_engine_for_mode "$engine"
@@ -969,37 +669,22 @@ lib_init() {
     elif [ "$engine" = auto ]; then
         probe_auto_paddle
     fi
-    detect_optimizers
 
     if ! resolve_engine "$engine"; then
         exit 1
     fi
 
-    # --fast presets and the RAM-aware jobs default fill in only what the
-    # user did not set explicitly: `--jobs 2` stays 2 on every machine.
-    if [ "$fast" = "true" ]; then
-        [ "$DPI_SET" = true ] || TARGET_DPI=$FAST_DPI
-        [ "$JOBS_SET" = true ] || JOBS=$FAST_JOBS
-    elif [ "$JOBS_SET" != true ]; then
+    # The RAM-aware jobs default fills in only what the user did not set
+    # explicitly: `--jobs 2` stays 2 on every machine.
+    if [ "$JOBS_SET" != true ]; then
         detect_safe_jobs
     fi
 
     echo "✅ Tools OK"
     echo "   🧠 Engine:    $ENGINE_DESC"
-    echo "   📦 Optimize:  $OPTIMIZE_LEVEL"
-    echo "   ⚙️  Jobs: $JOBS | DPI: $TARGET_DPI"
+    echo "   ⚙️  Jobs: $JOBS"
     if [ "$RESOLVED_ENGINE" = paddle ]; then
         echo "   ⚙️  PaddleOCR runs one OCR job; --jobs applies to a fallback engine"
-    fi
-    # NOTE: these must not be the last statement in the function — under
-    # `set -e`, "[ false-cond ] && echo ..." returns 1 when the condition
-    # is false, which becomes lib_init's own return status and kills the
-    # calling script right here (silently) whenever the flag isn't set.
-    if [ "$fast" = "true" ]; then
-        echo "   🏃 --fast active"
-    fi
-    if [ "$TEXT_ONLY" = true ]; then
-        echo "   📄 --text-only active (pages kept: no downscale, deskew or optimization)"
     fi
     return 0
 }

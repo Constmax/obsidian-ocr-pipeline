@@ -1,27 +1,27 @@
 #!/bin/bash
 # ============================================================
-# reprocess-raw.sh — Safely re-process an EXISTING raw/ PDF.
+# reprocess-raw.sh — add a text layer to an existing PDF, safely.
 #
-# Runs the full pdf-combine pipeline on a copy of the source file and
-# accepts the result ONLY if both hold:
-#   1. Page count is preserved exactly (no silent half-page bug)
+# OCRs a copy of the source (pdf-lib.sh, ocr_text_layer: a text layer only,
+# no Ghostscript, rotation, deskew or optimization) and accepts the result
+# ONLY if both hold:
+#   1. Page count is preserved exactly
 #   2. Every page has at least --min-chars characters (B5 gate — a
 #      document-wide character average can hide a single completely
 #      textless page, see BUGREPORT-2026-07-06-split-merge.md)
+# A PDF whose pages all have text is refused before OCR.
 #
 # Without --output the accepted result replaces the source in place, in one
 # atomic rename. On failure the source remains unchanged; the failed result is
 # saved alongside for inspection (<name>_FAILED_*.pdf). --in-place does the
-# same but writes nothing on failure or cancellation (the plugin's mode). It
-# only adds a text layer (pdf-combine --text-only: no Ghostscript, deskew or
-# optimization), refuses a PDF whose pages all have text, and
+# same but writes nothing on failure or cancellation (the plugin's mode), and
 # with --keep-original leaves the replaced file under that name.
 #
 # With --output the source is never written. The result is published under
 # the new name without overwriting anything, and failure or cancellation
-# leaves no file behind (no partial PDF, no _FAILED_ artifact). --text-only
-# gives the copy --in-place's text-layer-only treatment (the plugin's copy
-# modes).
+# leaves no file behind (no partial PDF, no _FAILED_ artifact). The plugin's
+# copy modes add --text-only, which changes nothing since every run adds a
+# text layer only.
 # ============================================================
 
 set -euo pipefail
@@ -29,10 +29,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 # shellcheck source=./pdf-lib.sh
 source "$SCRIPT_DIR/pdf-lib.sh"
-
-# Always the sibling script: ~/bin/pdf-combine may belong to another checkout
-# with another version (#225).
-PDF_COMBINE="$SCRIPT_DIR/pdf-combine.sh"
 
 # --version: the release version (plugin/manifest.json, the one version of the
 # checkout), the CLI contract version and the commit, in the line format that
@@ -57,12 +53,13 @@ fi
 
 if [ $# -lt 1 ]; then
     cat <<EOF
-Usage: $(basename "$0") <raw-pdf-file> [--output FILE [--text-only] | --in-place [--keep-original FILE]] [pdf-combine-options] [--min-chars N] [--allow-pages LIST]
+Usage: $(basename "$0") <pdf-file> [--output FILE | --in-place [--keep-original FILE]] [OCR options] [--min-chars N] [--allow-pages LIST]
        $(basename "$0") --check-engine [--engine E] [--paddle-mode M]
        $(basename "$0") --version
 
-Re-processes an existing raw/ PDF file using the current pipeline
-and accepts the result ONLY after passing B5 verification:
+Adds a text layer to a PDF and keeps its pages as they are (no
+downscaling, MediaBox fix, rotation, deskew or optimization). Refused when
+every page already has text. The result is accepted ONLY after:
    1. Page count preserved exactly
    2. Every page >= --min-chars characters (Default: 50)
 
@@ -73,15 +70,10 @@ Options:
    --output FILE        Write the result to FILE instead; the source is never
                         modified. FILE must not exist yet and is never
                         overwritten; on failure nothing is written.
-   --text-only          With --output (or --in-place, which implies it):
-                        only add a text layer, as --in-place
-                        does, and refuse a PDF whose pages all have text.
-   --in-place           Add a text layer to the source and keep its pages
-                        as they are (no downscaling, MediaBox fix, rotation,
-                        deskew or optimization). On failure nothing is
-                        written (no _FAILED_ file); the source stays
-                        unchanged if it was modified while OCR ran. Refused
-                        when every page already has text.
+   --text-only          Accepted for the plugin's copy modes; changes nothing.
+   --in-place           Replace the source, but on failure write nothing
+                        (no _FAILED_ file); the source stays unchanged if it
+                        was modified while OCR ran.
    --keep-original FILE With --in-place: the replaced file stays at FILE
                         (a hard link, or a copy). FILE's folder must exist
                         and FILE must not.
@@ -92,11 +84,17 @@ Options:
 --check-engine reports whether a run with this engine would start here and
 exits: 0 usable, 4 not usable (reason on stderr). No file is read or written.
 
-All other flags are passed through 1:1 to pdf-combine
-(e.g. --engine, --force-ocr, --dpi).
+OCR options:
+   --engine auto|apple|tesseract|paddle
+                        OCR engine (Default: auto = PaddleOCR fast if ready,
+                        else Apple Vision, else Tesseract)
+   --paddle-mode accurate|fast
+                        PaddleOCR mode (Default: fast, needs macOS 13+)
+   --jobs N             Parallel OCR workers (Default: by RAM, 1–4)
+   --no-quality-gate    No quality check and no engine fallback
 
 Examples:
-   $(basename "$0") "raw/StR/Rep-Faelle/strafrecht-fall-01.pdf" --force-ocr
+   $(basename "$0") scan.pdf --in-place
    $(basename "$0") casebook.pdf --output casebook-ocr.pdf --engine tesseract
 EOF
     exit 1
@@ -113,10 +111,6 @@ ALLOW_PAGES=""
 DEST_ARG=""
 IN_PLACE=""
 KEEP_ORIGINAL=""
-# Set by --in-place, or by --text-only for an --output copy: names the flag in
-# the refusal of page-rewriting options.
-TEXT_ONLY_BY=""
-COMBINE_ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --min-chars)
@@ -137,38 +131,22 @@ while [ $# -gt 0 ]; do
         --in-place)
             IN_PLACE=1; shift ;;
         --text-only)
-            TEXT_ONLY_BY="--text-only"; shift ;;
+            shift ;;
         --keep-original)
             require_option_value "$@"
             KEEP_ORIGINAL="$2"; shift 2 ;;
-        *) COMBINE_ARGS+=("$1"); shift ;;
+        *) parse_common_option "$@"; shift "$OPTION_SHIFT" ;;
     esac
 done
 
 if [ -n "$IN_PLACE" ] && [ -n "$DEST_ARG" ]; then
     usage_error "--in-place and --output exclude each other"
 fi
-if [ "$TEXT_ONLY_BY" = "--text-only" ] && [ -z "$DEST_ARG$IN_PLACE" ]; then
-    usage_error "--text-only needs --output or --in-place"
-fi
 if [ -n "$KEEP_ORIGINAL" ] && [ -z "$IN_PLACE" ]; then
     usage_error "--keep-original needs --in-place"
 fi
-[ -z "$IN_PLACE" ] || TEXT_ONLY_BY="--in-place"
-if [ -n "$TEXT_ONLY_BY" ]; then
-    # Each of these makes Ghostscript or OCRmyPDF rewrite the pages (#180).
-    for arg in ${COMBINE_ARGS[@]+"${COMBINE_ARGS[@]}"}; do
-        case "$arg" in
-            --force-ocr|--dpi)
-                usage_error "$TEXT_ONLY_BY adds only a text layer: $arg is not allowed" ;;
-        esac
-    done
-    COMBINE_ARGS+=(--text-only)
-fi
-# The B5 gate below checks every page, so pdf-combine's average only has to
-# catch a result with (next to) no text: slide decks stay under 200 (#218).
-# First, so that a --min-average-chars of the caller wins.
-COMBINE_ARGS=(--min-average-chars 1 ${COMBINE_ARGS[@]+"${COMBINE_ARGS[@]}"})
+# A usage error, so before any check.
+require_paddle_engine_for_mode "$ENGINE"
 
 if [ -n "$KEEP_ORIGINAL" ]; then
     KEEP_DIR="$(cd "$(dirname "$KEEP_ORIGINAL")" 2>/dev/null && pwd -P)" || {
@@ -228,7 +206,7 @@ if [ -z "$PYTHON_BIN" ] && [ -n "$DEST$IN_PLACE" ]; then
 fi
 
 # OCRmyPDF skips a page that has any text, so there would be nothing to add.
-if [ -n "$TEXT_ONLY_BY" ] \
+if [ -n "$PYTHON_BIN" ] \
     && "$PYTHON_BIN" "$SCRIPT_DIR/verify_pages.py" "$SRC_ABS" --min-chars 1 >/dev/null 2>&1; then
     echo "❌ Every page already has a text layer, nothing to add: $SRC_ABS"; exit 1
 fi
@@ -249,11 +227,7 @@ trap cleanup EXIT
 
 WORK_DIR=$(mktemp -d)
 cp "$SRC_ABS" "$WORK_DIR/"
-# Output name intentionally != input base name: otherwise pdf-combine excludes
-# the source file itself from the PDF list (collision guard against
-# infinite loops during re-runs) and reports "No PDFs found".
-OUTNAME="${BASE}_reprocessed"
-OUT="$WORK_DIR/${OUTNAME}.pdf"
+OUT="$WORK_DIR/${BASE}_reprocessed.pdf"
 
 # reject_result <failed-suffix>
 # The legacy in-place mode keeps a failed result beside the source for
@@ -347,12 +321,14 @@ replace_source() {
 }
 
 echo "🔄 Reprocessing: $SRC_ABS ($ORIG_PAGES pages)"
-if ! "$PDF_COMBINE" "$WORK_DIR" "$OUTNAME" ${COMBINE_ARGS[@]+"${COMBINE_ARGS[@]}"}; then
-    # pdf-combine printed the cause on a ❌ line; the plugin shows the last
+lib_init "$ENGINE"
+if ! ocr_text_layer "$WORK_DIR/$(basename "$SRC_ABS")" "$OUT"; then
+    # ocr_text_layer printed the cause on a ❌ line; the plugin shows the last
     # one, so this line has no marker (#217).
     echo "   $SRC_ABS remains unchanged"
     exit 1
 fi
+echo "🧠 Engine:   $OCR_RESULT_DESC"
 
 if [ ! -s "$OUT" ]; then
     echo "❌ No output generated — $SRC_ABS remains unchanged"

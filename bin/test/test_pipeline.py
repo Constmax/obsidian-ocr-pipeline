@@ -1,13 +1,12 @@
-"""Characterization tests for issue #50: one merge-to-OCR pipeline.
+"""The OCR step of reprocess-raw: ocr_text_layer in pdf-lib.sh (#276).
 
-pdf-auto, pdf-combine and pdf-workflow share one sequence (merge, MediaBox
-fix, downscale, OCR with quality gate, publish).
-These tests pin what each CLI hands off — which inputs reach OCR in which
-order, which OCR flags it builds, what lands at the output path — and that
-every failure leaves no output and no scratch files behind.
+reprocess-raw OCRs one PDF into a text layer: which OCR flags it builds,
+what lands at the output path, and that every failure leaves no output and
+no scratch files behind. It used to be the merge-to-OCR pipeline that the
+shell-only commands shared (#50); those went with #276.
 
 Every tool is a stub on PATH. Files are text; each stub wraps its input's
-content, so the output shows the whole chain, e.g. `ocr(a+b)`.
+content, so the output shows the whole chain, e.g. `apple(a)`.
 The pikepdf Python (for verify_pages.py) is a stub venv under VENV_ROOT.
 
 Run with: python3 -m pytest bin/test -q
@@ -83,16 +82,6 @@ in="${@: -2:1}"; out="${@: -1}"
 printf '%s(%s)' "$engine" "$(cat "$in")" > "$out"
 '''
 
-# qpdf --empty --pages a b -- out, or qpdf --show-npages f
-QPDF = '''
-if [ "$1" = "--show-npages" ]; then echo 1; exit "${FAKE_NPAGES_RC:-0}"; fi
-echo "qpdf $*" >> "$FAKE_LOG"
-shift 2
-parts=()
-while [ "$1" != "--" ]; do parts+=("$(cat "$1")"); shift; done
-( IFS=+; printf '%s' "${parts[*]}" ) > "$2"
-'''
-
 # The quality gate reads pdftotext: 300 characters pass, nothing fails.
 # FAKE_BAD_TEXT lists contents (space-separated) whose OCR text is empty.
 # FAKE_TEXT_CHARS sets the count of the others.
@@ -119,15 +108,10 @@ def box(tmp_path):
     stubs = tmp_path / "stubs"
     log = tmp_path / "calls.log"
     _stub(stubs / "ocrmypdf", OCRMYPDF)
-    _stub(stubs / "qpdf", QPDF)
+    _stub(stubs / "qpdf", "exit 0\n")
     _stub(stubs / "pdftotext", PDFTOTEXT)
     _stub(stubs / "pdfinfo", 'printf "Pages: 1\\nPage    1 size: 595 x 842 pts (A4)\\n"\n')
-    _stub(stubs / "gs", 'for a in "$@"; do case "$a" in -sOutputFile=*) out="${a#-sOutputFile=}" ;; esac; done\n'
-                        'cp "${@: -1}" "$out"\n')
-    _stub(stubs / "img2pdf", 'echo "img2pdf $*" >> "$FAKE_LOG"\n'
-                             'n=(); while [ "$1" != "-o" ]; do n+=("$1"); shift; done\n'
-                             '( IFS=,; printf "img(%s)" "${n[*]}" ) > "$2"\n')
-    _stub(stubs / "unpaper", "exit 0\n")
+    _stub(stubs / "gs", "exit 0\n")
     _stub(stubs / "tesseract", "exit 0\n")
     # Word statistics of the garbage heuristic: no python3 → defer to metric 1.
     _stub(stubs / "python3", "exit 1\n")
@@ -152,10 +136,14 @@ def box(tmp_path):
     b = Box()
     b.work, b.tmp, b.log, b.env = work, tmp, log, env
 
-    def run(script, *args, **fake):
+    def run(*args, **fake):
+        """reprocess-raw <work>/a.pdf --output <work>/out.pdf <args>. OCR
+        results pass B5 unless the test sets FAKE_B5_PASS="" itself."""
+        fake.setdefault("b5_pass", "1")
         env = dict(b.env, **{f"FAKE_{k.upper()}": v for k, v in fake.items()})
         return subprocess.run(
-            [BASH, str(BIN / script), str(work), *args],
+            [BASH, str(BIN / "reprocess-raw.sh"), str(work / "a.pdf"),
+             "--output", str(work / "out.pdf"), *args],
             env=env, capture_output=True, text=True, timeout=30,
         )
 
@@ -182,7 +170,7 @@ def _ocr_calls(box):
 
 
 def _ocr_flags(call):
-    """The ocrmypdf flags that differ between the CLIs and modes."""
+    """The ocrmypdf flags that would change the pages or their text."""
     words = call.split()
     return {flag for flag in ("--skip-text", "--force-ocr", "--clean", "--rotate-pages", "--deskew")
             if flag in words}
@@ -202,131 +190,59 @@ def _assert_no_scratch(box):
     assert list(box.tmp.iterdir()) == [], list(box.tmp.iterdir())
 
 
-# ── Single-output CLIs: pdf-combine, pdf-workflow ──────────────────────────
+# ── The text layer ─────────────────────────────────────────────────────────
 
-SINGLE = ["pdf-combine.sh", "pdf-workflow.sh"]
-
-
-@pytest.mark.parametrize("script", SINGLE)
-def test_single_output_merges_in_version_order(box, script):
-    _write(box.work, {"b.pdf": "b", "a10.pdf": "a10", "a2.pdf": "a2"})
-
-    result = box.run(script, "out")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files() == {"a2.pdf": "a2", "a10.pdf": "a10", "b.pdf": "b",
-                           "out.pdf": "ocr(a2+a10+b)"}
-    [merge] = box.calls("qpdf")
-    assert merge.startswith("qpdf --empty --pages a2.pdf a10.pdf b.pdf -- "), merge
-    _assert_no_scratch(box)
-
-
-@pytest.mark.parametrize("script,flags", [
-    ("pdf-combine.sh", {"--skip-text", "--rotate-pages", "--deskew"}),
-    ("pdf-workflow.sh", {"--skip-text", "--clean", "--rotate-pages", "--deskew"}),
-])
-def test_single_output_ocr_flags(box, script, flags):
-    _write(box.work, {"a.pdf": "a"})
-
-    box.run(script, "out")
-
-    assert [_ocr_flags(c) for c in box.calls("ocrmypdf")] == [flags]
-
-
-@pytest.mark.parametrize("rc,shown", [("0", "1"), ("3", "1"), ("2", "?")])
-def test_combine_page_count_survives_qpdf_warnings(box, rc, shown):
-    """qpdf exits 3 when it printed the count with warnings."""
-    _write(box.work, {"a.pdf": "a"})
-
-    result = box.run("pdf-combine.sh", "out", npages_rc=rc)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert f"Pages:    {shown}\n" in result.stdout, result.stdout
-
-
-def test_combine_force_ocr(box):
-    _write(box.work, {"a.pdf": "a"})
-
-    box.run("pdf-combine.sh", "out", "--force-ocr")
-
-    assert [_ocr_flags(c) for c in box.calls("ocrmypdf")] == [{"--force-ocr", "--rotate-pages", "--deskew"}]
-
-
-def test_combine_text_only_keeps_the_pages(box, tmp_path):
-    """--text-only (reprocess-raw --in-place, #180) adds only the text layer:
-    no Ghostscript (MediaBox fix, downscale), no rotation, deskew or optimization."""
+def test_text_layer_only(box, tmp_path):
+    """No Ghostscript (MediaBox fix, downscale), no rotation, deskew, unpaper
+    or optimization: the pages stay as they are (#180, #276)."""
     _stub(tmp_path / "stubs" / "gs", 'echo "gs $*" >> "$FAKE_LOG"\nexit 1\n')
-    # A pixel-sized page: without --text-only, fix_mediabox runs Ghostscript.
-    _stub(tmp_path / "stubs" / "pdfinfo", 'printf "Pages: 1\\nPage    1 size: 2439 x 3413 pts\\n"\n')
     _write(box.work, {"a.pdf": "a"})
 
-    result = box.run("pdf-combine.sh", "out", "--text-only")
+    result = box.run("--engine", "tesseract")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert box.files()["out.pdf"] == "ocr(a)"
     assert box.calls("gs") == []
-    [ocr] = box.calls("ocrmypdf")
+    [ocr] = _ocr_calls(box)
     words = ocr.split()
     assert _ocr_flags(ocr) == {"--skip-text"}
     assert words[words.index("--optimize") + 1] == "0"
-
-
-def test_combine_text_only_retries_without_deskew(box):
-    _write(box.work, {"a.pdf": "a"})
-
-    result = box.run("pdf-combine.sh", "out", "--text-only", "--engine", "tesseract",
-                     bad_text="ocr(a)", apple="1")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files()["out.pdf"] == "apple(a)"
-    for call in box.calls("ocrmypdf"):
-        assert not {"--deskew", "--rotate-pages", "--clean"} & set(call.split()), call
-
-
-@pytest.mark.parametrize("script", SINGLE)
-def test_single_output_skips_its_own_previous_output(box, script):
-    _write(box.work, {"a.pdf": "a", "out.pdf": "old result"})
-
-    result = box.run(script, "out.pdf")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files()["out.pdf"] == "ocr(a)"
-
-
-def test_workflow_appends_images_after_pdfs(box):
-    _write(box.work, {"b.pdf": "b", "scan2.png": "", "scan10.png": "", "a.pdf": "a"})
-
-    result = box.run("pdf-workflow.sh", "out")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files()["out.pdf"] == "ocr(a+b+img(scan2.png,scan10.png))"
+    assert words[words.index("--output-type") + 1] == "pdf"
     _assert_no_scratch(box)
 
 
-def test_workflow_images_only(box):
-    _write(box.work, {"scan.png": ""})
+def test_fallback_keeps_the_pages_too(box):
+    _write(box.work, {"a.pdf": "a"})
 
-    result = box.run("pdf-workflow.sh", "out")
+    result = box.run("--engine", "tesseract", bad_text="ocr(a)", apple="1")
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files()["out.pdf"] == "ocr(img(scan.png))"
-    assert box.calls("qpdf") == []
+    assert box.files()["out.pdf"] == "apple(a)"
+    for call in _ocr_calls(box):
+        assert _ocr_flags(call) == {"--skip-text"}, call
 
 
+@pytest.mark.parametrize("option", ["--force-ocr", "--dpi", "--fast", "--split-columns"])
+def test_options_of_the_removed_commands_are_usage_errors(box, option):
+    _write(box.work, {"a.pdf": "a"})
+
+    result = box.run(option, "300")
+
+    assert result.returncode == 1, result.stdout
+    assert f"Unknown option: {option}" in result.stderr
+    assert box.calls("ocrmypdf") == []
 
 
+# ── Failures: no file written, nothing left behind ─────────────────────────
 
-# ── Single-output failures: no file written, nothing left behind ───────────
-
-@pytest.mark.parametrize("script", SINGLE)
 @pytest.mark.parametrize("options,fake", [
     ([], {"bad_text": "ocr(a)"}),                            # quality gate
     (["--no-quality-gate"], {"ocr_fail": "1"}),              # OCR itself
 ], ids=["quality-gate", "ocr"])
-def test_single_output_failure_writes_nothing(box, script, options, fake):
+def test_failure_writes_nothing(box, options, fake):
     _write(box.work, {"a.pdf": "a"})
 
-    result = box.run(script, "out", *options, **fake)
+    result = box.run("--engine", "tesseract", *options, **fake)
 
     assert result.returncode != 0, result.stdout
     assert box.files() == {"a.pdf": "a"}
@@ -334,63 +250,28 @@ def test_single_output_failure_writes_nothing(box, script, options, fake):
     _assert_no_scratch(box)
 
 
-@pytest.mark.parametrize("script", SINGLE)
 @pytest.mark.parametrize("options,fake,reason", [
     ([], {"bad_text": "ocr(a)"},
-     "❌ Quality gate failed: only 0 characters per page (min: 200) — no file written"),
+     "❌ Quality gate failed: only 0 characters per page (min: 1) — no file written"),
     ([], {"ocr_fail": "1"}, "❌ OCR failed on every attempt — no file written"),
     (["--no-quality-gate"], {"ocr_fail": "1"}, "❌ OCR failed — no file written"),
 ], ids=["quality-gate", "every-run-crashed", "ocr"])
-def test_single_output_failure_names_its_cause_last(box, script, options, fake, reason):
-    """#217: the plugin shows the last ❌ line; the CLI adds none after the cause."""
+def test_failure_names_its_cause_last(box, options, fake, reason):
+    """#217: the plugin shows the last ❌ line; reprocess-raw adds none after the cause."""
     _write(box.work, {"a.pdf": "a"})
 
-    result = box.run(script, "out", *options, **fake)
+    result = box.run("--engine", "tesseract", *options, **fake)
 
     assert result.returncode == 1, result.stdout
     assert failure_reason(result) == reason, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("script", SINGLE)
-def test_single_output_no_quality_gate_skips_the_gate(box, script):
+def test_no_quality_gate_skips_the_gate(box):
     _write(box.work, {"a.pdf": "a"})
 
-    result = box.run(script, "out", "--no-quality-gate", bad_text="ocr(a)")
+    result = box.run("--engine", "tesseract", "--no-quality-gate", bad_text="ocr(a)",
+                     b5_pass="1")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert box.files()["out.pdf"] == "ocr(a)"
-    assert len(box.calls("ocrmypdf")) == 1
-
-
-
-# ── pdf-auto: one output per group ─────────────────────────────────────────
-
-def test_auto_groups_parts_and_singles(box):
-    _write(box.work, {"Fall Teil 2.pdf": "f2", "Fall Teil 10.pdf": "f10", "Fall Teil 1.pdf": "f1", "Urteil.pdf": "u"})
-
-    result = box.run("pdf-auto.sh")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files(box.work / "_processed") == {
-        "Fall.pdf": "ocr(f1+f2+f10)",
-        "Urteil.pdf": "ocr(u)",
-    }
-    assert [_ocr_flags(c) for c in box.calls("ocrmypdf")] == [
-        {"--skip-text", "--clean", "--rotate-pages", "--deskew"}] * 2
-    _assert_no_scratch(box)
-
-
-def test_auto_output_dir_and_cleanup(box, tmp_path):
-    _write(box.work, {"a.pdf": "a", "b.pdf": "b"})
-    out = tmp_path / "elsewhere"
-
-    result = box.run("pdf-auto.sh", "--output-dir", str(out), "--cleanup",
-                     bad_text="ocr(b)")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files(out) == {"a.pdf": "ocr(a)"}
-    # Only the successful group is archived; the failed one stays in place.
-    assert box.files(box.work / "_archive") == {"a.pdf": "a"}
-    assert box.files() == {"b.pdf": "b"}
-    assert "Failed: 1" in result.stdout
-
+    assert len(_ocr_calls(box)) == 1

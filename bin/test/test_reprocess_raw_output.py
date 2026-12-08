@@ -6,7 +6,7 @@ partial PDF, hidden temporary file or `_FAILED_` artifact after failure or
 cancellation. The B5 gate keeps its 50-character floor and exact
 `--allow-pages` exemptions.
 
-pdf-combine, pdfinfo and pdftotext are stubs; the real verify_pages.py runs
+ocrmypdf, pdfinfo and pdftotext are stubs; the real verify_pages.py runs
 the B5 gate against a fake pikepdf, so the tests need neither ocrmypdf nor
 pikepdf. A fake PDF is plain text with a form feed after each page, which is
 how `pdftotext -raw` separates pages.
@@ -55,15 +55,17 @@ class Pdf:
         return _Document(path)
 '''
 
-# pdf-combine <work-dir> <output-name> [options], steered by FAKE_* variables.
-FAKE_COMBINE = '''
+# ocrmypdf [options] <in> <out>, steered by FAKE_* variables. Plugin probes
+# (`--plugin X --help`) fail, so every run uses Tesseract.
+FAKE_OCRMYPDF = '''
+[ "${@: -1}" = "--help" ] && exit 1
 echo "$*" >> "$FAKE_LOG"
 if [ -n "${FAKE_CREATE_FILE:-}" ]; then echo intruder > "$FAKE_CREATE_FILE"; fi
 if [ -n "${FAKE_CREATE_DIR:-}" ]; then mkdir "$FAKE_CREATE_DIR"; fi
 if [ -n "${FAKE_READ_ONLY:-}" ]; then chmod 444 "$FAKE_READ_ONLY"; fi
 if [ -n "${FAKE_BLOCK:-}" ]; then touch "$FAKE_BLOCK"; sleep 60; fi
-[ "${FAKE_COMBINE_EXIT:-0}" = 0 ] || exit "$FAKE_COMBINE_EXIT"
-cp "$FAKE_RESULT" "$1/$2.pdf"
+[ "${FAKE_OCR_EXIT:-0}" = 0 ] || exit "$FAKE_OCR_EXIT"
+cp "$FAKE_RESULT" "${@: -1}"
 '''
 
 
@@ -75,7 +77,6 @@ def sb(tmp_path):
     shutil.copy(BIN / "reprocess-raw.sh", bin_dir)
     shutil.copy(BIN / "verify_pages.py", bin_dir)
     shutil.copy(BIN / "pdf-lib.sh", bin_dir)
-    _write_exe(bin_dir / "pdf-combine.sh", FAKE_COMBINE)
 
     # Tests put per-test stubs (ln, python3) here, ahead of everything else.
     override = tmp_path / "override"
@@ -84,6 +85,9 @@ def sb(tmp_path):
     stubs.mkdir()
     _write_exe(stubs / "pdfinfo", 'printf "Pages: %s\\n" "$(tr -cd "\\f" < "$1" | wc -c | tr -d " ")"\n')
     _write_exe(stubs / "pdftotext", 'cat "$2"\n')
+    _write_exe(stubs / "ocrmypdf", FAKE_OCRMYPDF)
+    for tool in ("qpdf", "gs", "tesseract"):
+        _write_exe(stubs / tool, "exit 0\n")
 
     fakes = tmp_path / "fakes" / "pikepdf"
     fakes.mkdir(parents=True)
@@ -109,14 +113,14 @@ def sb(tmp_path):
         HOME=str(tmp_path / "home"),
         VENV_ROOT=str(tmp_path / "venvs"),
         TMPDIR=str(tmp),
-        FAKE_LOG=str(tmp_path / "combine.log"),
+        FAKE_LOG=str(tmp_path / "ocr.log"),
         FAKE_RESULT=str(result),
     )
     return SimpleNamespace(
         root=tmp_path, script=bin_dir / "reprocess-raw.sh", override=override,
         vault=vault, source=source, source_bytes=source.read_bytes(),
         source_mtime=source.stat().st_mtime_ns, result=result, tmp=tmp,
-        log=tmp_path / "combine.log", dest=vault / "casebook-ocr.pdf", env=env,
+        log=tmp_path / "ocr.log", dest=vault / "casebook-ocr.pdf", env=env,
     )
 
 
@@ -141,6 +145,14 @@ def _assert_clean(sb, names):
     assert sb.source.stat().st_mtime_ns == sb.source_mtime
 
 
+def _ocr_call(sb):
+    """The one OCRmyPDF call of a run: text layer only, existing text kept."""
+    calls = sb.log.read_text().splitlines()
+    assert len(calls) == 1, calls
+    assert "--skip-text" in calls[0] and "--force-ocr" not in calls[0], calls[0]
+    return calls[0]
+
+
 # ── Success ────────────────────────────────────────────────────────────────
 
 def test_output_publishes_result_and_keeps_source(sb):
@@ -149,10 +161,7 @@ def test_output_publishes_result_and_keeps_source(sb):
     assert result.returncode == 0, result.output
     assert sb.dest.read_text() == sb.result.read_text()
     _assert_clean(sb, ["casebook.pdf", "casebook-ocr.pdf"])
-    calls = sb.log.read_text().splitlines()
-    assert len(calls) == 1 and calls[0].endswith(" casebook_reprocessed --min-average-chars 1 --engine tesseract")
-    # Existing text is preserved: --force-ocr is never added.
-    assert "--force-ocr" not in calls[0]
+    assert "--tesseract-pagesegmode 1" in _ocr_call(sb)
 
 
 def test_output_into_another_folder(sb):
@@ -278,7 +287,7 @@ def test_output_link_failure_writes_nothing(sb):
 def test_output_failure_leaves_nothing(sb, failure):
     env = {}
     if failure == "combine-fails":
-        env["FAKE_COMBINE_EXIT"] = "1"
+        env["FAKE_OCR_EXIT"] = "1"
     elif failure == "empty-output":
         sb.result.write_text("")
     elif failure == "page-count":
@@ -372,8 +381,7 @@ def test_output_text_only_publishes_a_text_layer_copy(sb):
     assert result.returncode == 0, result.output
     assert sb.dest.read_text() == sb.result.read_text()
     _assert_clean(sb, ["casebook.pdf", "casebook-ocr.pdf"])
-    calls = sb.log.read_text().splitlines()
-    assert len(calls) == 1 and calls[0].endswith(" casebook_reprocessed --min-average-chars 1 --engine tesseract --text-only")
+    assert "--tesseract-pagesegmode 1" in _ocr_call(sb)
 
 
 def test_output_text_only_refuses_a_pdf_whose_pages_all_have_text(sb):
@@ -389,33 +397,25 @@ def test_output_text_only_refuses_a_pdf_whose_pages_all_have_text(sb):
     _assert_clean(sb, ["casebook.pdf"])
 
 
-@pytest.mark.parametrize("flags", [
-    ["--force-ocr"], ["--dpi", "300"],
-])
-def test_output_text_only_rejects_flags_that_rewrite_pages(sb, flags):
-    result = _run(sb, "--output", sb.dest, "--text-only", *flags)
+@pytest.mark.parametrize("mode", [["--in-place"], ["--output", "DEST"]], ids=["in-place", "output"])
+@pytest.mark.parametrize("flags", [["--force-ocr"], ["--dpi", "300"]])
+def test_options_that_rewrite_pages_are_unknown(sb, mode, flags):
+    """#276: every run adds only a text layer; the page-rewriting options are gone."""
+    mode = [str(sb.dest) if m == "DEST" else m for m in mode]
+    result = _run(sb, *mode, *flags)
 
     assert result.returncode != 0
-    assert f"--text-only adds only a text layer: {flags[0]} is not allowed" in result.output, result.output
+    assert f"Unknown option: {flags[0]}" in result.output, result.output
     assert not sb.log.exists()
     _assert_clean(sb, ["casebook.pdf"])
 
 
-def test_text_only_needs_output_or_in_place(sb):
-    result = _run(sb, "--text-only")
-
-    assert result.returncode != 0
-    assert "--text-only needs --output or --in-place" in result.output, result.output
-    assert not sb.log.exists()
-    _assert_clean(sb, ["casebook.pdf"])
-
-
-def test_in_place_with_text_only_passes_it_once(sb):
+def test_text_only_is_still_accepted(sb):
+    """The plugin passes --text-only; it is the only mode left (#276)."""
     result = _run(sb, "--in-place", "--text-only")
 
     assert result.returncode == 0, result.output
-    calls = sb.log.read_text().splitlines()
-    assert len(calls) == 1 and calls[0].count("--text-only") == 1, calls
+    _ocr_call(sb)
 
 
 # ── Legacy in-place mode ───────────────────────────────────────────────────
@@ -454,16 +454,14 @@ def test_in_place_replaces_source_and_keeps_its_mode(sb):
     assert sb.source.read_text() == sb.result.read_text()
     assert sb.source.stat().st_mode & 0o777 == 0o640
     _assert_only_source(sb)
-    calls = sb.log.read_text().splitlines()
-    assert len(calls) == 1 and calls[0].endswith(" casebook_reprocessed --min-average-chars 1 --engine tesseract --text-only")
-    assert "--force-ocr" not in calls[0]
+    assert "--tesseract-pagesegmode 1" in _ocr_call(sb)
 
 
 @pytest.mark.parametrize("failure", ["combine-fails", "page-count", "short-page"])
 def test_in_place_failure_writes_nothing(sb, failure):
     env = {}
     if failure == "combine-fails":
-        env["FAKE_COMBINE_EXIT"] = "1"
+        env["FAKE_OCR_EXIT"] = "1"
     elif failure == "page-count":
         sb.result.write_text(_fake_pdf([LONG] * 4))
     else:
@@ -558,7 +556,9 @@ def test_in_place_and_output_exclude_each_other(sb):
 
 def test_in_place_sigterm_during_rename_still_finishes(sb):
     blocked = sb.root / "blocked"
-    _write_exe(sb.override / "mv", f'touch "{blocked}"\nsleep 1\nexec /bin/mv "$@"\n')
+    # Only the rename over the source blocks; the OCR step moves files too.
+    _write_exe(sb.override / "mv", f'case "${{@: -1}}" in */casebook.pdf) touch "{blocked}"; sleep 1 ;; esac\n'
+                                   'exec /bin/mv "$@"\n')
 
     proc = subprocess.Popen(
         _command(sb, ["--in-place"]), env=sb.env, start_new_session=True,
@@ -611,18 +611,6 @@ def test_in_place_runs_when_one_page_has_no_text(sb):
     assert sb.source.read_text() == sb.result.read_text()
 
 
-@pytest.mark.parametrize("flags", [
-    ["--force-ocr"], ["--dpi", "300"],
-])
-def test_in_place_rejects_flags_that_rewrite_pages(sb, flags):
-    result = _run(sb, "--in-place", *flags)
-
-    assert result.returncode != 0
-    assert f"--in-place adds only a text layer: {flags[0]} is not allowed" in result.output, result.output
-    assert not sb.log.exists()
-    _assert_clean(sb, ["casebook.pdf"])
-
-
 def test_folder_not_writable_fails_before_ocr(sb):
     sb.vault.chmod(0o555)
     try:
@@ -636,8 +624,11 @@ def test_folder_not_writable_fails_before_ocr(sb):
     _assert_clean(sb, ["casebook.pdf"])
 
 
+RENAME_FAILS = 'case "${@: -1}" in */casebook.pdf) exit 1 ;; esac\nexec /bin/mv "$@"\n'
+
+
 def test_failed_rename_reports_and_leaves_the_source(sb):
-    _write_exe(sb.override / "mv", "exit 1\n")
+    _write_exe(sb.override / "mv", RENAME_FAILS)
 
     result = _run(sb, "--in-place")
 
@@ -679,7 +670,7 @@ def test_keep_original_is_left_out_when_nothing_is_replaced(sb, failure):
     if failure == "short-page":
         sb.result.write_text(_fake_pdf([LONG, "short", LONG]))
     else:
-        _write_exe(sb.override / "mv", "exit 1\n")
+        _write_exe(sb.override / "mv", RENAME_FAILS)
 
     result = _run(sb, "--in-place", "--keep-original", keep)
 

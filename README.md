@@ -111,23 +111,17 @@ sonst Tesseract. Alle Einzelheiten: [docs/plugin.md](docs/plugin.md).
 
 Auch ohne Obsidian nutzbar, im Terminal.
 
-Vier CLIs über einer gemeinsamen Bibliothek (`bin/pdf-lib.sh`):
+Ein Befehl, `reprocess-raw` (mit `bin/pdf-lib.sh`): er legt eine
+Textebene in ein PDF und lässt die Seiten, wie sie sind. Dasselbe tut das
+Plugin.
 
 ```
-Input                                 → Script          → Output
-─────────────────────────────────────────────────────────────────
-Bilder (jpg/png/tiff) + evtl. PDFs    → pdf-workflow    → 1 PDF
-Mehrere PDFs zu einem zusammenfassen  → pdf-combine     → 1 PDF
-Ordner voller PDFs, Batch             → pdf-auto        → n PDFs
-Bestehende Datei neu verarbeiten      → reprocess-raw   → dieselbe Datei
-                                        (--output X)    → neue Datei X
+reprocess-raw scan.pdf --in-place       → dieselbe Datei, mit Textebene
+reprocess-raw scan.pdf --output X.pdf   → neue Datei X, Original bleibt
 ```
 
-Was die Pipeline über nacktes `ocrmypdf` hinaus tut:
+Was das über nacktes `ocrmypdf` hinaus tut:
 
-- **MediaBox-Korrektur** — Hemmer-PDFs kommen mit 72-PPI-Seitengeometrie; ohne
-  Korrektur rastert Ghostscript bei 300 DPI 140-Megapixel-Seiten.
-- **Downscaling vor OCR** — hält den RAM-Bedarf unter der macOS-OOM-Grenze.
 - **Lesereihenfolge** — PaddleOCR fast ordnet zweispaltige Seiten aus der
   Zeilengeometrie (`ocrmypdf_paddle/`, gemessen in
   [bench/ERGEBNIS.md](bench/ERGEBNIS.md)). Die frühere Spaltentrennung
@@ -143,18 +137,8 @@ Was die Pipeline über nacktes `ocrmypdf` hinaus tut:
 
 Warum das B5-Gate existiert: [docs/BUGREPORT-2026-07-06-split-merge.md](docs/BUGREPORT-2026-07-06-split-merge.md).
 
-### Beispiele
-
-```bash
-# Ordner mit Scans batch-verarbeiten, Originale archivieren
-pdf-auto ~/scans --cleanup --engine tesseract
-
-# Mehrere PDFs zu einem durchsuchbaren Skript
-pdf-combine ~/scans/skript skript-arbeitsrecht
-
-# Bestehende Datei neu verarbeiten, nur bei bestandenem Gate überschreiben
-reprocess-raw "raw/StR/Rep-Faelle/fall-01.pdf" --force-ocr
-```
+Die früheren Befehle für Fotos, Ordner-Batches und das Zusammenfügen
+mehrerer PDFs sind entfernt (#276).
 
 Komplette Flag-Referenz: [docs/scripts-detail.md](docs/scripts-detail.md).
 
@@ -194,8 +178,8 @@ einem `git pull`, ausdrücklich **kein paralleler Installationsweg**:
 VAULT_ROOT=<vault> plugin/install-plugin.sh --enable   # Plugin (Stufe 3)
 ```
 
-- `install.sh` verlinkt `pdf-auto`, `pdf-combine`, `pdf-workflow`,
-  `reprocess-raw` nach `~/bin` und prüft die Abhängigkeiten.
+- `install.sh` verlinkt `reprocess-raw` nach `~/bin` und prüft die
+  Abhängigkeiten.
 - `plugin/install-plugin.sh` kopiert `main.js`, `manifest.json` und
   `styles.css` nach `$VAULT_ROOT/.obsidian/plugins/<id>/` — die ID steht nur in
   `plugin/manifest.json` (ohne Build, kein Node nötig; `--build` baut aus `src/`
@@ -215,15 +199,14 @@ pdftotext) gehört dagegen dazu. Troubleshooting:
 ### Repo-Aufbau
 
 ```
-bin/             Stufe 1 — pdf-lib.sh + 4 CLIs + verify_pages.py (B5-Gate)
+bin/             Stufe 1 — reprocess-raw + pdf-lib.sh + verify_pages.py (B5-Gate)
 ocrmypdf_paddle/ Stufe 1 — OCRmyPDF-Engine-Plugin mit PaddleOCR (RapidOCR),
                  von setup.sh über install-paddle.sh installiert
 plugin/          Stufe 3 — Obsidian-Plugin „OCR Text Layer“ (TypeScript)
 contracts/       CLI-Vertrag zwischen Stufe 1 und dem Plugin (docs/cli-contract.md)
 bench/           Stufe-1-Benchmarks (Lesereihenfolge, Textlayer) und Messergebnisse
 docs/            Installation, Flag-Referenz, CLI-Vertrag, Plugin,
-                 Pläne (stage1-ui, paddle-textlayer), Vault-Integration des Skills
-skill/           Claude-Code-Skill (SKILL.md) zum Einbinden in einen Vault
+                 Pläne (stage1-ui, paddle-textlayer)
 setup.sh         Einmal-Setup (Einstiegstür): Brewfile + venvs + Links + Plugin
 uninstall.sh     entfernt, was setup.sh angelegt hat (außer Homebrew-Paketen)
 requirements/    Lockfile des ocrmypdf-venvs (ocrmypdf.in → ocrmypdf.lock)
@@ -278,10 +261,6 @@ Bekannte Grenzen:
 - Bei stark gewölbten Spalten können schräge Zeilen innerhalb einer Zeile die
   Reihenfolge tauschen
   ([#246](https://github.com/Constmax/obsidian-ocr-pipeline/issues/246)).
-- Der Kopie-Weg der CLIs mit Herunterrechnen kann eine Anmerkung mit
-  kaputtem Erscheinungsbild verlieren
-  ([#243](https://github.com/Constmax/obsidian-ocr-pipeline/issues/243)); das
-  Plugin schreibt nur die Textebene und rechnet nicht herunter.
 
 Offene Fehler, was noch nicht gebaut ist und die Reihenfolge stehen in den
 [GitHub-Issues](https://github.com/Constmax/obsidian-ocr-pipeline/issues); die

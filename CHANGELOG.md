@@ -24,6 +24,15 @@ plugin folder.
   used it. The fallback chains are now Apple Vision → Tesseract and
   Tesseract → Apple Vision. The B5 gate moved from `column_tools.py
   verify-pages` to `verify_pages.py` (#270).
+- The shell-only Stage-1 commands `pdf-auto`, `pdf-workflow` and
+  `pdf-combine`, the Claude skill (`skill/`) and its vault docs. `reprocess-raw`
+  is the one command left; it OCRs the file itself and always adds a text
+  layer only. Gone with them: `--force-ocr`, `--dpi`, `--fast`, `--cleanup`,
+  `--min-average-chars` (the floor is 1), the MediaBox fix, downscaling,
+  rotation and deskew. `--text-only` is still accepted and changes nothing.
+  Without `--in-place` or `--output`, too, a PDF whose pages all have text
+  is now refused, since there is nothing to add.
+  `install.sh` removes the old `~/bin` links (#276).
 
 ### Fixed
 

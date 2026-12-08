@@ -16,7 +16,7 @@ OCRmyPDF from Stage 1, which would rework steps 4 and 6.
 Add PaddleOCR as an explicitly selected Stage-1 recognition engine:
 
 ```bash
-pdf-auto --engine paddle input.pdf
+reprocess-raw input.pdf --in-place --engine paddle
 ```
 
 The output remains a searchable PDF produced through OCRmyPDF. The engine must
@@ -607,11 +607,10 @@ requested.)
 
 Update all user-facing and internal engine lists together:
 
-- `bin/pdf-auto`, `bin/pdf-workflow`, and `bin/pdf-combine`;
+- the Stage-1 CLIs (since #276 only `bin/reprocess-raw`);
 - engine resolution, OCR arguments, and retries in `bin/pdf-lib.sh`;
 - `setup.sh` and `install.sh` only after the benchmark retains Paddle;
 - `docs/scripts-detail.md` and `docs/installation.md`;
-- `skill/SKILL.md`; and
 - the obsolete binary-engine note in `AGENTS.md` during implementation.
 
 **Complete when:** shell tests use fake engine commands to cover the full

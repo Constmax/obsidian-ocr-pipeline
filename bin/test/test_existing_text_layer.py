@@ -59,11 +59,10 @@ def _ocrmypdf(*args, env=None):
     subprocess.run([sys.executable, "-m", "ocrmypdf", "-q", *args], check=True, env=env)
 
 
-def _stage1_args(text_only=False):
+def _stage1_args():
     """The OCRmyPDF arguments of a Tesseract run, as build_ocr_args builds them."""
-    script = ('source "$SCRIPT_DIR/pdf-lib.sh"; RESOLVED_ENGINE=tesseract; '
-              f'TEXT_ONLY={str(text_only).lower()}; '
-              'detect_optimizers; JOBS=1; build_ocr_args ocr_args; printf "%s\\n" "${ocr_args[@]}"')
+    script = ('set -eu; source "$SCRIPT_DIR/pdf-lib.sh"; RESOLVED_ENGINE=tesseract; '
+              'JOBS=1; build_ocr_args ocr_args; printf "%s\\n" "${ocr_args[@]}"')
     out = subprocess.run(["bash", "-c", script], env=dict(os.environ, SCRIPT_DIR=str(BIN)),
                          capture_output=True, text=True, check=True).stdout
     return out.splitlines()
@@ -150,11 +149,11 @@ def _pages(path):
 
 
 def test_text_only_adds_text_and_keeps_images_and_notes(tmp_path, ocrmypdf):
-    """reprocess-raw --in-place runs OCRmyPDF with --text-only (#180): the
+    """Every reprocess-raw run adds a text layer only (#180, #276): the
     original's images and every annotation stay byte for byte."""
     source = _scan_with_notes(tmp_path)
     output = tmp_path / "ocr.pdf"
-    args = _stage1_args(text_only=True)
+    args = _stage1_args()
     assert "--deskew" not in args and args[args.index("--optimize") + 1] == "0"
 
     _ocrmypdf("--plugin", str(STUB), *args, str(source), str(output), env=STUB_ENV)

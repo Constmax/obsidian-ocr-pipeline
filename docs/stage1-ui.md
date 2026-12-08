@@ -47,7 +47,7 @@ engine.
   PDF, hidden temporary copy or `_FAILED_` artifact in the vault.
 - A source that changed during OCR, or is read-only or locked, or sits in a
   folder that is not writable, is not replaced.
-- In-place adds only a text layer (`pdf-combine --text-only`): no
+- In-place adds only a text layer (`ocr_text_layer`, #276): no
   Ghostscript step (MediaBox fix, downscaling), no rotation or deskew,
   `--optimize 0`. The page images and annotations stay byte for byte. A PDF
   whose pages all have text is refused, because OCRmyPDF would add nothing.
@@ -68,7 +68,7 @@ These are release gates, not later polish.
 Extend `bin/reprocess-raw.sh` with an explicit output mode:
 
 ```bash
-reprocess-raw source.pdf --output destination.pdf [pdf-combine options]
+reprocess-raw source.pdf --output destination.pdf [OCR options]
 ```
 
 Keep the current no-`--output` behavior backward-compatible for existing shell
@@ -180,8 +180,8 @@ a **Run with page exemptions…** button. The modal (`src/exemption-modal.ts`)
 is prefilled and accepts only explicit pages or ranges. If a rerun fails on
 further pages, the new prefill keeps the confirmed exemptions and adds the new
 pages. A cancelled run never offers exemptions. Exemptions only affect B5;
-`pdf-combine`'s document-wide average no longer stands in their way:
-`reprocess-raw` lowers it to 1 character per page, so slide decks and mostly
+the quality gate's document-wide average no longer stands in their way:
+it is 1 character per page, so slide decks and mostly
 blank documents rely on B5 plus the garbage check, and only a result with
 less than one character per page on average (in practice: no text) moves to
 the next engine (#218).
