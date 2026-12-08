@@ -156,7 +156,9 @@ def test_real_interleaving_is_found_next_to_repeated_keys():
     lines = columns(SPLIT_LEFT, SPLIT_RIGHT)
     # Read row by row across both columns.
     rows = [SPLIT_LEFT[0], SPLIT_RIGHT[0], SPLIT_LEFT[1], SPLIT_RIGHT[1], SPLIT_LEFT[2]]
-    assert ro.score_page(lines, "\n".join(rows))["interleaved_sections"] == 1
+    scores = ro.score_page(lines, "\n".join(rows))
+    assert scores["interleaved_sections"] == 1
+    assert scores["interleaved_fallback_sections"] == 0 and ro._mark(scores) == "*"
     # Right column first.
     assert ro.score_page(lines, "\n".join(SPLIT_RIGHT + SPLIT_LEFT))["interleaved_sections"] == 1
 
@@ -193,6 +195,9 @@ def test_noisy_column_read_row_by_row_stays_interleaved():
     assert scores["matched"] == 12
     assert scores["fallback_sections"] == 1
     assert scores["interleaved_sections"] == 1
+    # Decided on all lines only: the report shows the flag as doubtful (#123).
+    assert scores["interleaved_fallback_sections"] == 1
+    assert ro._mark(scores) == "*?"
     # The same noisy text in column order is not interleaved.
     scores = ro.score_page(lines, "\n".join(NOISY_LEFT + right))
     assert (scores["fallback_sections"], scores["interleaved_sections"]) == (1, 0)
@@ -407,3 +412,16 @@ def test_every_stand_in_runs_on_a_two_column_page(tmp_path, capsys, monkeypatch,
     assert called == rules
     out = capsys.readouterr().out
     assert all(f"| {rule} |" in out for rule in rules)
+
+
+def test_summary_counts_pages_flagged_only_through_the_fallback():
+    def page(interleaved, fallback):
+        return {"accuracy": 1.0, "interleaved_sections": interleaved,
+                "interleaved_fallback_sections": fallback, "full_width": 0,
+                "full_width_misplaced": 0, "full_width_duplicated": 0,
+                "full_width_unmatched": 0, "eligible": 1, "unmatched": 0, "duplicated": 0}
+
+    summary = ro.summarize({"a": page(1, 1), "b": page(2, 1), "c": page(0, 0)})
+    assert (summary["interleaved_pages"], summary["interleaved_fallback_pages"]) == (2, 1)
+    assert ro._interleaved(summary) == "2 (1?)"
+    assert ro._interleaved(ro.summarize({"c": page(0, 0)})) == "0"
