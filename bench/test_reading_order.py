@@ -324,11 +324,29 @@ def test_default_run_leaves_out_the_apple_vision_workflow(tmp_path, monkeypatch)
     monkeypatch.setattr(ro, "load_truth", lambda path: [{"id": "p1"}])
     monkeypatch.setattr(ro, "_pages_dir", lambda args: tmp_path)
     monkeypatch.setattr(ro, "_run_paddle", lambda args, name, *rest: started.append(name))
+    monkeypatch.setattr(ro, "_run_plugin", lambda args, name, *rest: started.append(name))
     monkeypatch.setattr(ro.subprocess, "run", lambda command, **kwargs: None)
     args = ro.argparse.Namespace(truth=None, run_dir=tmp_path, workflows=[], optimize=1)
 
     ro.run(args)
     assert "unsplit-paddle-fast" in ro.WORKFLOWS
     assert set(ro.DEFAULT_WORKFLOWS) == set(ro.WORKFLOWS) - {"unsplit-paddle-fast"}
-    assert started == ["split-paddle", "unsplit-paddle"]
+    assert started == ["unsplit-apple", "unsplit-tesseract", "split-paddle", "unsplit-paddle"]
     assert not (tmp_path / "runs" / "unsplit-paddle-fast").exists()
+
+
+def test_unsplit_workflows_run_the_plugin_command_line(tmp_path, monkeypatch):
+    """#269: what the plugin runs, so no rotation or deskew."""
+    calls = []
+    monkeypatch.setattr(ro.subprocess, "run", lambda command, **kwargs: calls.append(command))
+    args = ro.argparse.Namespace(run_dir=tmp_path)
+    (tmp_path / "runs").mkdir()
+    source = tmp_path / "t01.pdf"
+
+    ro._run_plugin(args, "unsplit-paddle-fast", ro.PLUGIN_WORKFLOWS["unsplit-paddle-fast"],
+                   source, tmp_path / "runs")
+
+    [command] = calls
+    assert command[1:] == [str(ro.REPROCESS_RAW), str(source), "--output",
+                           str(tmp_path / "runs" / "t01.pdf"), "--text-only", "--min-chars", "0",
+                           "--engine", "paddle", "--paddle-mode", "fast"]

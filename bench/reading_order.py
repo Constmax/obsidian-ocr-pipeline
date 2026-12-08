@@ -14,8 +14,10 @@ All commands need the pinned OCRmyPDF environment (img2pdf, pikepdf).
 `recognize` and the Paddle workflows also need rapidocr, onnxruntime and
 OCRMYPDF_PADDLE_MODEL_DIR (docs/paddle-textlayer.md, step 2), and
 `unsplit-paddle-fast` also pyobjc-framework-Vision on macOS 13 or later, so
-`run` starts it only when named; the Apple and
-Tesseract workflows run bin/pdf-auto.sh and need `ocrmypdf` on PATH.
+`run` starts it only when named. The unsplit workflows run what the plugin's
+"Add OCR text layer" runs, `reprocess-raw --output --text-only` (no rotation,
+deskew or downscaling, #269), with the Stage-1 venv under VENV_ROOT; the split
+Apple and Tesseract workflows run bin/pdf-auto.sh and need `ocrmypdf` on PATH.
 
 The truth (bench/reading_order_truth.json) names each source page and lists
 hand-drawn regions in reading order: header, column body, footnotes, margin
@@ -56,11 +58,10 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from paths import BENCH, REPOSITORY, VAULT_ROOT
+from paths import BENCH, PADDLE_SRC, REPOSITORY, REPROCESS_RAW, VAULT_ROOT, stage1_env
 
 TRUTH = BENCH / "reading_order_truth.json"
 RUN_DIR = BENCH / "reading-order-lauf"
-PADDLE_SRC = REPOSITORY / "ocrmypdf_paddle" / "src"
 COLUMN_TOOLS = REPOSITORY / "bin" / "column_tools.py"
 PDF_AUTO = REPOSITORY / "bin" / "pdf-auto.sh"
 
@@ -79,21 +80,26 @@ GATE_POINTS = 0.01
 ROLES = {"header", "heading", "body", "footnote", "note", "footer"}
 COLUMN_ROLES = {"body", "footnote", "note"}
 
-#: Stage-1 workflows as bin/pdf-auto.sh runs them today. The split runs keep
-#: the quality gate and its retries, as the current workflow does; the
-#: unsplit runs are plain OCR of the whole page.
+#: Split Stage-1 workflows as bin/pdf-auto.sh runs them, with the quality
+#: gate and its retries.
 SHELL_WORKFLOWS = {
     "split-apple": ["--engine", "apple", "--split-columns"],
     "split-tesseract": ["--engine", "tesseract", "--split-columns"],
-    "unsplit-apple": ["--engine", "apple", "--no-quality-gate"],
-    "unsplit-tesseract": ["--engine", "tesseract", "--no-quality-gate"],
 }
-#: PaddleOCR through the plugin, split (the supported command) or unsplit, as
-#: (split, --paddle-mode). Arguments mirror build_ocr_args in bin/pdf-lib.sh
-#: for one job. The fast mode needs Apple Vision (macOS).
-PADDLE_WORKFLOWS = {"split-paddle": (True, "accurate"), "unsplit-paddle": (False, "accurate"),
-                    "unsplit-paddle-fast": (False, "fast")}
-WORKFLOWS = [*SHELL_WORKFLOWS, *PADDLE_WORKFLOWS]
+#: PaddleOCR split by column_tools.py, with its --paddle-mode. Arguments
+#: mirror build_ocr_args in bin/pdf-lib.sh for one job.
+PADDLE_WORKFLOWS = {"split-paddle": "accurate"}
+#: Unsplit workflows: the plugin's command line per page,
+#: `reprocess-raw <page> --output <out> --text-only` with these engine flags.
+#: The fast mode needs Apple Vision (macOS).
+PLUGIN_WORKFLOWS = {
+    "unsplit-apple": ["--engine", "apple"],
+    "unsplit-tesseract": ["--engine", "tesseract"],
+    "unsplit-paddle": ["--engine", "paddle", "--paddle-mode", "accurate"],
+    "unsplit-paddle-fast": ["--engine", "paddle", "--paddle-mode", "fast"],
+}
+WORKFLOWS = ["split-apple", "split-tesseract", "unsplit-apple", "unsplit-tesseract",
+             "split-paddle", "unsplit-paddle", "unsplit-paddle-fast"]
 #: Workflows `run` starts only when named, because they need Apple Vision.
 OPT_IN_WORKFLOWS = ("unsplit-paddle-fast",)
 DEFAULT_WORKFLOWS = [name for name in WORKFLOWS if name not in OPT_IN_WORKFLOWS]
@@ -520,13 +526,34 @@ def run(args):
         elif name in PADDLE_WORKFLOWS:
             for spec in specs:
                 _run_paddle(args, name, PADDLE_WORKFLOWS[name], pages / f"{spec['id']}.pdf", out)
+        elif name in PLUGIN_WORKFLOWS:
+            for spec in specs:
+                _run_plugin(args, name, PLUGIN_WORKFLOWS[name], pages / f"{spec['id']}.pdf", out)
         else:
             raise SystemExit(f"unknown workflow {name}")
         print(f"{name}: {time.monotonic() - started:.0f} s")
 
 
-def _run_paddle(args, name, workflow, source, out):
-    split, mode = workflow
+def _run_plugin(args, name, flags, source, out):
+    """One page through `reprocess-raw --output --text-only`, as the plugin runs it.
+
+    `--min-chars 0`: `score` checks B5 itself, so a failing page still leaves
+    its output for scoring."""
+    env = stage1_env(args.run_dir)
+    env["OCRMYPDF_PADDLE_DEBUG_DIR"] = str(out / "debug" / source.stem)
+    target = out / source.name
+    target.unlink(missing_ok=True)
+    with _log(args, name) as log:
+        log.write(f"== {source.name}\n")
+        log.flush()
+        started = time.monotonic()
+        subprocess.run(["bash", str(REPROCESS_RAW), str(source), "--output", str(target),
+                        "--text-only", "--min-chars", "0", *flags],
+                       env=env, stdout=log, stderr=subprocess.STDOUT)
+        log.write(f"seconds {time.monotonic() - started:.1f}\n")
+
+
+def _run_paddle(args, name, mode, source, out):
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(PADDLE_SRC), env.get("PYTHONPATH")]))
     env["OCRMYPDF_PADDLE_DEBUG_DIR"] = str(out / "debug" / source.stem)
@@ -542,14 +569,11 @@ def _run_paddle(args, name, workflow, source, out):
         call = lambda command: subprocess.run([str(c) for c in command], env=env, stdout=log,
                                               stderr=subprocess.STDOUT, check=True)
         started = time.monotonic()
-        if split:
-            halves, page_map, recognized = (work / f"{source.stem}-{suffix}"
-                                            for suffix in ("split.pdf", "map.json", "ocr.pdf"))
-            call([args.python, COLUMN_TOOLS, "split", source, halves, "--map", page_map, "--auto"])
-            call([*ocr, halves, recognized])
-            call([args.python, COLUMN_TOOLS, "merge", recognized, target, "--map", page_map])
-        else:
-            call([*ocr, "--rotate-pages", "--deskew", source, target])
+        halves, page_map, recognized = (work / f"{source.stem}-{suffix}"
+                                        for suffix in ("split.pdf", "map.json", "ocr.pdf"))
+        call([args.python, COLUMN_TOOLS, "split", source, halves, "--map", page_map, "--auto"])
+        call([*ocr, halves, recognized])
+        call([args.python, COLUMN_TOOLS, "merge", recognized, target, "--map", page_map])
         log.write(f"seconds {time.monotonic() - started:.1f}\n")
 
 
@@ -686,8 +710,8 @@ def main(argv=None):
                             help=f"default: {', '.join(DEFAULT_WORKFLOWS)}; also "
                                  f"{', '.join(OPT_IN_WORKFLOWS)} (Apple Vision)")
     run_parser.add_argument("--optimize", type=int, default=1,
-                            help="ocrmypdf --optimize for the Paddle workflows; use the level "
-                                 "pdf-auto.sh reports for the shell workflows")
+                            help="ocrmypdf --optimize for split-paddle; use the level "
+                                 "pdf-auto.sh reports for the split shell workflows")
     commands.add_parser("score")
     args = parser.parse_args(argv)
     {"prepare": prepare, "recognize": recognize, "overlay": overlay, "run": run,
