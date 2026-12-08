@@ -27,7 +27,10 @@ sets instead. Cohorts (bench/stage1_cohorts.json names every source page):
   skew    ten of the `words` pages turned by +1.5, -2.5, +4, 90 and 180 degrees
 
 Workflows are the real CLI, `reprocess-raw <cohort.pdf> --output <out.pdf>`
-with `--min-chars 0`: the B5 gate is evaluated here per page instead, so one
+with `--min-chars 0`; the workflow `plugin` adds `--text-only` and the engine
+the plugin's Automatic picks, so it runs what "Add OCR text layer" runs, and
+`score` compares it page by page with `paddle-fast` (same engine, with
+rotation and deskew): the B5 gate is evaluated here per page instead, so one
 short page does not discard a whole cohort. The page-count check stays on.
 Peak memory is the largest resident set of any process of the run
 (`/usr/bin/time -l`).
@@ -56,12 +59,10 @@ import sys
 import time
 from pathlib import Path
 
-from paths import BENCH, REPOSITORY, VAULT_ROOT
+from paths import BENCH, REPROCESS_RAW, VAULT_ROOT, stage1_env
 
 COHORTS = BENCH / "stage1_cohorts.json"
 RUN_DIR = BENCH / "stage1-lauf"
-REPROCESS_RAW = REPOSITORY / "bin" / "reprocess-raw.sh"
-PADDLE_SRC = REPOSITORY / "ocrmypdf_paddle" / "src"
 DPI = 300
 MIN_PAGE_CHARS = 50  # B5 default of reprocess-raw
 SKEW_ANGLES = (1.5, -2.5, 4.0, 90.0, 180.0)
@@ -69,7 +70,11 @@ SKEW_ANGLES = (1.5, -2.5, 4.0, 90.0, 180.0)
 #: Existing engines as the plugin and the CLIs offer them, and the PaddleOCR
 #: candidates. `tesseract` keeps its default policy (column-split retry when
 #: the quality gate fails); `*-split` splits two-column pages up front.
+#: `plugin` is the command line of "Add OCR text layer" with Automatic on a
+#: Mac with PaddleOCR ready (plugin/src/cli.ts `addTextLayer`, copy mode): text
+#: layer only, so no rotation, deskew or downscaling (#269).
 WORKFLOWS = {
+    "plugin": ["--text-only", "--engine", "paddle", "--paddle-mode", "fast"],
     "tesseract": ["--engine", "tesseract"],
     "tesseract-split": ["--engine", "tesseract", "--split-columns"],
     "apple": ["--engine", "apple"],
@@ -81,7 +86,7 @@ WORKFLOWS = {
                               "--split-columns"],
 }
 EXISTING = ("tesseract", "tesseract-split", "apple", "apple-split")
-CANDIDATES = tuple(name for name in WORKFLOWS if name.startswith("paddle"))
+CANDIDATES = tuple(name for name in WORKFLOWS if name not in EXISTING)
 REPEATED = ("paddle-fast", "paddle-accurate")
 METRICS = ("wortgenauigkeit", "reihenfolge", "zitattreue")
 
@@ -211,21 +216,6 @@ def prepare(args):
 
 # ── run ─────────────────────────────────────────────────────────────────────
 
-def _env(run_dir):
-    env = dict(os.environ)
-    # The checkout's ocrmypdf_paddle, whatever an editable install points to.
-    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(PADDLE_SRC), env.get("PYTHONPATH")]))
-    # reprocess-raw prefers $HOME/bin/pdf-combine, which may be another
-    # checkout. An empty HOME makes it use this one; the venvs and models
-    # that depend on HOME are named explicitly.
-    home = Path.home()
-    env.setdefault("VENV_ROOT", str(home / ".venvs"))
-    env.setdefault("OCRMYPDF_PADDLE_MODEL_DIR", str(home / ".cache" / "ocrmypdf-paddle" / "models"))
-    env["HOME"] = str(run_dir / "home")
-    (run_dir / "home").mkdir(parents=True, exist_ok=True)
-    return env
-
-
 def run(args):
     cohorts = sorted((args.run_dir / "cohorts").glob("*.pdf"))
     names = args.workflows or list(WORKFLOWS)
@@ -245,7 +235,7 @@ def run(args):
                 result = subprocess.run(
                     ["/usr/bin/time", "-l", "bash", str(REPROCESS_RAW), str(cohort),
                      "--output", str(target), "--min-chars", "0", *WORKFLOWS[name]],
-                    stdout=log, stderr=subprocess.STDOUT, env=_env(args.run_dir))
+                    stdout=log, stderr=subprocess.STDOUT, env=stage1_env(args.run_dir))
             seconds = time.monotonic() - started
             log_text = log_path.read_text(encoding="utf-8", errors="replace")
             rss = re.search(r"(\d+)\s+maximum resident set size", log_text)
@@ -400,6 +390,32 @@ def score(args):
                           f"{_percent(_mean([p.get(metric) for p in best_pages]))} | "
                           f"{_points(margin)} | `{candidate}` | {_points(_mean(diffs))} | "
                           f"{_points(low)} … {_points(high)} | {new_b5} |")
+
+    if "plugin" in base and "paddle-fast" in base:
+        # Same engine, with and without rotation and deskew: what the plugin
+        # path loses (#269).
+        print("\n## Plugin path against `paddle-fast` (paired per page)\n")
+        print("| Cohort | Metric | `paddle-fast` | `plugin` | Difference | 95 % interval "
+              "| B5 failed (paddle-fast → plugin) |")
+        print("|---|---|---:|---:|---:|---|---|")
+        for cohort in cohorts:
+            if cohort not in base["plugin"] or cohort not in base["paddle-fast"]:
+                continue
+            ref_all = base["paddle-fast"][cohort]["pages"]
+            for label, plugin_pages in _subsets(cohort, base["plugin"][cohort]["pages"]).items():
+                ref_pages = _subsets(cohort, ref_all)[label]
+                for metric in METRICS:
+                    diffs = [c.get(metric) - b.get(metric) for c, b in zip(plugin_pages, ref_pages)
+                             if c.get(metric) is not None and b.get(metric) is not None]
+                    if not diffs:
+                        continue
+                    low, high = _bootstrap(diffs)
+                    print(f"| {label} | {metric} | "
+                          f"{_percent(_mean([p.get(metric) for p in ref_pages]))} | "
+                          f"{_percent(_mean([p.get(metric) for p in plugin_pages]))} | "
+                          f"{_points(_mean(diffs))} | {_points(low)} … {_points(high)} | "
+                          f"{sum(p['b5_failed'] for p in ref_pages)} → "
+                          f"{sum(p['b5_failed'] for p in plugin_pages)} |")
 
     repeats = [name for name in results if name.endswith("@2")]
     if repeats:

@@ -49,7 +49,8 @@ from ocrmypdf_paddle.hocr import Point, TextLine, clamp_polygon
 HEADER_SHARE = 0.22
 FOOTER_SHARE = 0.12
 
-#: Skew beyond this is left to OCRmyPDF's rotation and deskew.
+#: A page skewed beyond this is ordered as if upright. The plugin path neither
+#: rotates nor deskews (#180), so pages arrive here as scanned (#152).
 MAX_SKEW = math.radians(10)
 
 #: Resolution of the gutter search across the text width.
