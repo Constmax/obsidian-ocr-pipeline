@@ -25,6 +25,12 @@ hold source pages, hand-drawn regions and fingerprints, never page text.
 - **Holdout discipline.** A validation set is spent once you tune on it.
   Validate a new ordering fix on a new set of unseen pages, and record the
   result as the next Nachtrag in `bench/ERGEBNIS.md`.
+- **Frozen rules (#273).** `order_lines` gets no new rule unless a page
+  bothers the user in daily use. Such a rule is accepted when the stored
+  sets (truth and holdouts) are not worse; it needs no new holdout set.
+  `reading_order.py ablate` scores `order_lines` with each rule switched
+  off, offline on the truth lines of one set: a rule whose removal changes
+  no page of any set goes.
 - `ocrmypdf_paddle/test` needs the pinned ocrmypdf but no RapidOCR, Vision or
   models (`python3 -m pytest ocrmypdf_paddle/test`); without ocrmypdf it is
   skipped unless `REQUIRE_OCRMYPDF=1` (set in CI).

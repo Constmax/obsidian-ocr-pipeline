@@ -6,6 +6,7 @@ Pure: no OCR, no vault, no OCRmyPDF.
 import json
 import math
 import sys
+import types
 from dataclasses import replace
 from pathlib import Path
 
@@ -316,3 +317,93 @@ def test_workflows_run_the_plugin_command_line(tmp_path, monkeypatch):
     assert command[1:] == [str(ro.REPROCESS_RAW), str(source), "--output",
                            str(tmp_path / "runs" / "t01.pdf"), "--text-only", "--min-chars", "0",
                            "--engine", "paddle", "--paddle-mode", "fast"]
+
+
+# ── Ablation ───────────────────────────────────────────────────────────────
+
+
+def _words(i):
+    return " ".join("".join(chr(97 + (i * 7 + j * 11 + k * 3) % 26) for k in range(6))
+                    for j in range(5))
+
+
+@pytest.fixture
+def pure_paddle(monkeypatch):
+    """ocrmypdf_paddle's pure modules without its __init__, which needs OCRmyPDF."""
+    package = types.ModuleType("ocrmypdf_paddle")
+    package.__path__ = [str(ro.PADDLE_SRC / "ocrmypdf_paddle")]
+    names = ["ocrmypdf_paddle"] + [f"ocrmypdf_paddle.{name}" for name in ("hocr", "ordering")]
+    saved = {name: sys.modules.pop(name) for name in names if name in sys.modules}
+    sys.modules["ocrmypdf_paddle"] = package
+    yield
+    for name in names:
+        sys.modules.pop(name, None)
+    sys.modules.update(saved)
+
+
+def test_ablate_reports_the_rules_whose_removal_changes_a_page(tmp_path, capsys, pure_paddle):
+    """#273: a margin note is read after its column only because of one rule."""
+    lines = [dict(line(f"{i:02d} {_words(i)}", 100, 100 + 60 * i, 800, 140 + 60 * i),
+                  confidence=0.9) for i in range(12)]
+    lines.insert(6, dict(line(f"note {_words(40)}", 900, 400, 990, 440), confidence=0.9))
+    (tmp_path / "truth-lines").mkdir()
+    (tmp_path / "truth-lines" / "p1.json").write_text(
+        json.dumps({"width": 1000, "height": 1000, "lines": lines}))
+    truth_file = tmp_path / "truth.json"
+    truth_file.write_text(json.dumps({"pages": [
+        {"id": "p1", "source": "raw/x.pdf", "page": 1, "layout": "margin note",
+         "regions": [region("body", [0, 0, 850, 1000]), region("note", [850, 0, 1000, 1000])]}]}))
+
+    ro.ablate(ro.argparse.Namespace(run_dir=tmp_path, truth=truth_file))
+
+    rows = {cells[0]: cells[1:] for cells in (
+        [cell.strip() for cell in row.strip("|").split("|")]
+        for row in capsys.readouterr().out.splitlines() if row.startswith("| "))}
+    assert rows["(none)"][3] == "100.0%"
+    assert rows["margin notes"][:3] == ["1", "0", "1"]
+    for rule in ro.ablations(sys.modules["ocrmypdf_paddle.ordering"]):
+        if rule != "margin notes":
+            assert rows[rule][0] == "0", (rule, rows[rule])
+
+
+def test_every_stand_in_runs_on_a_two_column_page(tmp_path, capsys, monkeypatch,
+                                                   pure_paddle):
+    """Header, two columns with footnotes, footer: each stand-in is called."""
+    lines = [line(f"head {_words(90)}", 100, 20, 900, 50)]
+    for i in range(10):
+        lines.append(line(f"l{i:02d} {_words(i)}", 100, 120 + 50 * i, 470, 150 + 50 * i))
+        lines.append(line(f"r{i:02d} {_words(i + 20)}", 530, 120 + 50 * i, 900, 150 + 50 * i))
+    lines.append(line(f"note {_words(60)}", 120, 800, 470, 825))
+    lines.append(line(f"foot {_words(70)}", 300, 950, 700, 980))
+    for record in lines:
+        record["confidence"] = 0.9
+    (tmp_path / "truth-lines").mkdir()
+    (tmp_path / "truth-lines" / "p1.json").write_text(
+        json.dumps({"width": 1000, "height": 1000, "lines": lines}))
+    truth_file = tmp_path / "truth.json"
+    truth_file.write_text(json.dumps({"pages": [
+        {"id": "p1", "source": "raw/x.pdf", "page": 1, "layout": "two columns",
+         "regions": [region("header", [0, 0, 1000, 100]),
+                     region("body", [0, 100, 500, 780], "L"),
+                     region("footnote", [0, 780, 500, 900], "L"),
+                     region("body", [500, 100, 1000, 900], "R"),
+                     region("footer", [0, 900, 1000, 1000])]}]}))
+    real, called = ro.ablations, set()
+
+    def spied(module):
+        def spy(rule, stand_in):
+            def call(*args, **kwargs):
+                called.add(rule)
+                return stand_in(*args, **kwargs)
+            return call
+        return {rule: {name: spy(rule, f) for name, f in stand_ins.items()}
+                for rule, stand_ins in real(module).items()}
+
+    monkeypatch.setattr(ro, "ablations", spied)
+
+    ro.ablate(ro.argparse.Namespace(run_dir=tmp_path, truth=truth_file))
+
+    rules = set(real(sys.modules["ocrmypdf_paddle.ordering"]))
+    assert called == rules
+    out = capsys.readouterr().out
+    assert all(f"| {rule} |" in out for rule in rules)
