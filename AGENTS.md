@@ -50,9 +50,7 @@ The plugin is where the user meets this code. Domain terms: `CONTEXT.md`.
 - **Diagnose first.** For a bug: reproduce it, find the cause, then fix,
   with `mattpocock-skills:diagnosing-bugs`. The PR states the cause.
 - **Language.** Code, comments, commit messages, `docs/` and the AGENTS
-  files are English. `README.md` and `bench/ERGEBNIS.md` are German, and so
-  are the vault-side `skill/SKILL.md` and `docs/log-und-git.md` where they
-  quote the vault. Docs use the English option names.
+  files are English. `README.md` and `bench/ERGEBNIS.md` are German. Docs use the English option names.
 
 ## Before you change
 
@@ -95,9 +93,6 @@ the code:
   `package-lock.json` and `versions.json` (a plugin test keeps them equal),
   then publishes a GitHub release on that tag, and `release.yml` attaches the
   plugin files (README, section Release)
-- `docs/vault-integration.md`, `docs/log-und-git.md`,
-  `skill/SKILL.md`: vault-side conventions for the Claude skill (the vault
-  keeps its own, diverged copy under `.claude/skills/pdf-jura-workflow/`)
 
 Design records hold the reasoning behind decisions; the status header at the
 top says what is done: `docs/plugin-roadmap.md` (thin client),
@@ -119,4 +114,4 @@ skill; other agents (Codex) apply the rule itself.
   lazily); see `docs/agents/domain.md`. Sharpen a term or record a decision
   with `mattpocock-skills:domain-modeling`.
 - **Agent docs:** `mattpocock-skills:writing-for-agents` when editing an
-  AGENTS file, `CLAUDE.md` or `skill/SKILL.md`.
+  AGENTS file or `CLAUDE.md`.

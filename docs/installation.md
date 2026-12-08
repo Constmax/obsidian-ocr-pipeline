@@ -93,7 +93,7 @@ The sections correspond to the script's execution blocks.
 - bash or fish → setup prints the line to add yourself instead of writing it.
 - "added to ~/.zshrc" → `~/bin` is in PATH in **new** terminals; already open
   terminals do not reflect the change.
-- `command not found: pdf-auto` (after setup) → Open a new terminal
+- `command not found: reprocess-raw` (after setup) → Open a new terminal
   (`.zshrc`/`.zprofile` are only read at shell startup).
 
 ### ⑤ `~/bin` Symlinks
@@ -101,7 +101,7 @@ The sections correspond to the script's execution blocks.
 - Existing symlinks pointing elsewhere are backed up to
   `.setup-bin-backup-<timestamp>.txt` in the repo before being replaced. Restore via
   `ln -sfn <target> ~/bin/<name>`.
-- "MISSING pdf-auto …" in verification → Check step ④.
+- "MISSING reprocess-raw …" in verification → Check step ④.
 
 ### ⑥ Vault without `.obsidian/`
 
@@ -116,7 +116,7 @@ OCR engine runs from exactly one of them:
 
 | Environment | Created by | Engine | Packages | Used by |
 |---|---|---|---|---|
-| `~/.venvs/ocrmypdf` (Python 3.12 via uv) | `setup.sh` ③ | Stage 1: Tesseract, Apple Vision and PaddleOCR through OCRmyPDF | `ocrmypdf==17.8.0`, `ocrmypdf-appleocr==0.3.4`; `install-paddle.sh` adds `ocrmypdf_paddle[fast]` (editable, from the checkout) with `rapidocr==3.9.2`, `onnxruntime==1.26.0` | `pdf-auto`, `pdf-combine`, `pdf-workflow`, `reprocess-raw` (via `~/bin/ocrmypdf`), the plugin's engine setting |
+| `~/.venvs/ocrmypdf` (Python 3.12 via uv) | `setup.sh` ③ | Stage 1: Tesseract, Apple Vision and PaddleOCR through OCRmyPDF | `ocrmypdf==17.8.0`, `ocrmypdf-appleocr==0.3.4`; `install-paddle.sh` adds `ocrmypdf_paddle[fast]` (editable, from the checkout) with `rapidocr==3.9.2`, `onnxruntime==1.26.0` | `reprocess-raw` (via `~/bin/ocrmypdf`), the plugin's engine setting |
 
 **Lockfile (#227):** setup installs the venv from
 `requirements/ocrmypdf.lock` (macOS arm64, Python 3.12, with hashes) through
@@ -261,7 +261,7 @@ ocrmypdf --plugin ocrmypdf_appleocr --help >/dev/null 2>&1 && echo "Apple Vision
 
 ## Common Errors
 
-### `command not found: pdf-auto`
+### `command not found: reprocess-raw`
 
 PATH does not include `~/bin` — open a new terminal (see "④ PATH" above).
 Line in `~/.zshrc`:
@@ -283,19 +283,18 @@ Legacy script version with hardcoded `--optimize 3`. Update scripts.
 ### `zsh: killed` during OCR
 
 RAM kill by macOS OOM killer. Try fixes in this order:
-1. `--jobs 1 --dpi 150`
-2. `--jobs 1 --dpi 100`
-3. Split file (fewer pages processed concurrently)
+1. `--jobs 1`
+2. Split the file (fewer pages per run)
 
 ### Paths with spaces misquoted
 
 Always wrap in quotes:
 
 ```bash
-pdf-auto "/path/with spaces/folder"
+reprocess-raw "/path/with spaces/scan.pdf" --in-place
 ```
 
-or drag folder from Finder into Terminal (auto-escapes spaces).
+or drag the file from Finder into Terminal (auto-escapes spaces).
 
 ## iCloud Notes
 

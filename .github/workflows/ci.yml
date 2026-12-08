@@ -65,13 +65,9 @@ jobs:
       - name: Install pytest
         # pytest-xdist: test-py spreads the tests over the runner's cores.
         run: pip install pytest pytest-xdist
-      - name: Install pymupdf and pillow
-        # test_downscale.py and test_mediabox.py build and read PDFs with
-        # pymupdf; the Stage-1 tests draw page images with Pillow.
-        run: pip install pymupdf pillow
-      - name: Install Ghostscript
-        # test_downscale.py runs the real gs_downscale (#201); without gs it skips.
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ghostscript
+      - name: Install pillow
+        # The Stage-1 tests draw page images with Pillow.
+        run: pip install pillow
       - name: Stage 1 and benchmark entry points
         run: make test-py PYTHON=python
 

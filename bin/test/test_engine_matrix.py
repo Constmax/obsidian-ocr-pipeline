@@ -41,7 +41,7 @@ def _engines(box):
 
 def _combine(box, *options, **fake):
     _write(box.work, {"a.pdf": "a"})
-    return box.run("pdf-combine.sh", "out", *options, **fake)
+    return box.run(*options, **fake)
 
 
 def _engine_line(result):
@@ -84,7 +84,6 @@ def test_auto_passes_over_an_unready_paddle_and_says_why(box):
     assert _engine_line(result) == "Apple Vision (auto)"
     assert "PaddleOCR fast is not ready" in result.stderr
     assert "Apple Vision needs macOS 13" in result.stderr
-
 
 
 def test_auto_paddle_falls_back_to_apple(box):
@@ -161,13 +160,8 @@ def test_missing_engine_fails_before_ocr(box, engine, message):
     (["--engine", "paddle", "--paddle-mode", "quick"], "--paddle-mode must be 'accurate' or 'fast'"),
     (["--engine", "paddle", "--paddle-mode"], "--paddle-mode needs a value"),
 ])
-@pytest.mark.parametrize("script,positional", [
-    ("pdf-auto.sh", []), ("pdf-combine.sh", ["out"]), ("pdf-workflow.sh", ["out"]),
-])
-def test_paddle_mode_usage_errors(box, script, positional, options, message):
-    _write(box.work, {"a.pdf": "a"})
-
-    result = box.run(script, *positional, *options, paddle="1")
+def test_paddle_mode_usage_errors(box, options, message):
+    result = _combine(box, *options, paddle="1")
 
     assert result.returncode == 1, result.stdout
     assert message in result.stderr
@@ -194,32 +188,22 @@ def test_fallback_chain(box, engine, apple, bad, sequence, output):
     assert box.files()["out.pdf"] == output
 
 
-@pytest.mark.parametrize("engine,bad,flags,fallbacks", [
-    ("apple", "apple(a)", [], 1),
-    ("paddle", "paddle(a) apple(a)", [], 2),
-    ("tesseract", "ocr(a)", [], 1),
-    ("apple", "apple(a)", ["--force-ocr"], 1),
-    ("paddle", "paddle(a) apple(a)", ["--force-ocr"], 2),
-    ("tesseract", "ocr(a)", ["--force-ocr"], 1),
-], ids=["apple>tesseract", "paddle>apple>tesseract", "tesseract>apple",
-        "apple>tesseract, forced", "paddle>apple>tesseract, forced",
-        "tesseract>apple, forced"])
-def test_fallback_keeps_the_text_handling_of_the_first_attempt(box, engine, bad, flags, fallbacks):
+@pytest.mark.parametrize("engine,bad,fallbacks", [
+    ("apple", "apple(a)", 1),
+    ("paddle", "paddle(a) apple(a)", 2),
+    ("tesseract", "ocr(a)", 1),
+], ids=["apple>tesseract", "paddle>apple>tesseract", "tesseract>apple"])
+def test_fallback_skips_existing_text_like_the_first_attempt(box, engine, bad, fallbacks):
     """#215: every attempt reads the pre-OCR input, so a fallback has no earlier
     text layer to clear; --force-ocr would rasterize born-digital pages."""
-    result = _combine(box, "--engine", engine, *flags, apple="1", paddle="1", bad_text=bad)
+    result = _combine(box, "--engine", engine, apple="1", paddle="1", bad_text=bad)
 
     assert result.returncode == 0, result.stdout + result.stderr
     calls = _ocr_calls(box)
     assert len(calls) == fallbacks + 1
     for call in calls:
         words = call.split()
-        assert ("--force-ocr" in words) == bool(flags), call
-        assert ("--skip-text" in words) == (not flags), call
-
-
-
-
+        assert "--skip-text" in words and "--force-ocr" not in words, call
 
 
 def test_tesseract_without_apple_has_no_fallback(box):
@@ -242,15 +226,3 @@ def test_fallback_is_reported_with_its_reason(box, fake, reason):
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"🔄 Fallback: PaddleOCR fast → Apple Vision ({reason})" in result.stderr
     assert _engine_line(result) == f"Apple Vision (fallback from PaddleOCR fast: {reason})"
-
-
-
-def test_auto_reports_fallbacks_per_group_and_in_total(box):
-    _write(box.work, {"a.pdf": "a", "b.pdf": "b"})
-
-    result = box.run("pdf-auto.sh", apple="1", bad_text="apple(a)")
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert box.files(box.work / "_processed") == {"a.pdf": "ocr(a)", "b.pdf": "apple(b)"}
-    assert "   🔄 Engine: Tesseract (fallback from Apple Vision: quality gate failed)" in result.stdout
-    assert "🔄 Fallbacks:  1" in result.stdout

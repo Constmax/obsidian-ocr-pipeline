@@ -5,8 +5,7 @@ average and then walks the whole fallback chain. reprocess-raw checks every
 page itself (B5, at least 50 characters, with exemptions), so on its path
 the gate's average drops to 1 character per page: a slide deck gets its text
 layer from one OCR pass, and only a pass that read (next to) no text moves
-to the next engine. The garbage check stays. pdf-combine on its own
-keeps the average of 200.
+to the next engine. The garbage check stays.
 
 The toolchain is the stubbed one of test_pipeline.py.
 """
@@ -21,7 +20,7 @@ from test_pipeline import BASH, _ocr_calls, box, failure_reason  # noqa: F401  (
 pytestmark = pytest.mark.slow  # end-to-end runs; `make test-fast` skips them
 
 BIN = Path(__file__).resolve().parent.parent
-SLIDE_CHARS = "120"  # per page: over the B5 floor, under the average of 200
+SLIDE_CHARS = "120"  # per page: over the B5 floor of 50
 
 
 def _reprocess(box, tmp_path, *args, **fake):
@@ -73,11 +72,3 @@ def test_reprocess_raw_still_rejects_pages_under_the_b5_floor(box, tmp_path):
     assert "B5 gate failed" in result.stdout
     assert deck.read_text() == "deck"
 
-
-def test_pdf_combine_alone_keeps_the_average_check(box):
-    (box.work / "a.pdf").write_text("a")
-    result = box.run("pdf-combine.sh", "out", text_chars=SLIDE_CHARS)
-
-    assert result.returncode != 0, result.stdout + result.stderr
-    assert failure_reason(result) == (
-        "❌ Quality gate failed: only 120 characters per page (min: 200) — no file written")

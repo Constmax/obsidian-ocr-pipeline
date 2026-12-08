@@ -283,13 +283,12 @@ say "Stage 1 — CLI scripts"
 # (restore via ln -sfn).
 BACKUP="$REPO/.setup-bin-backup-$(date +%Y%m%d-%H%M%S).txt"
 FOUND=0
-for name in pdf-auto pdf-combine pdf-workflow reprocess-raw; do
-    src="$REPO/bin/$name.sh"
-    if [ -L "$HOME/bin/$name" ] && [ "$(readlink "$HOME/bin/$name")" != "$src" ]; then
-        printf '%s -> %s\n' "$name" "$(readlink "$HOME/bin/$name")" >> "$BACKUP"
-        FOUND=1
-    fi
-done
+name=reprocess-raw
+src="$REPO/bin/$name.sh"
+if [ -L "$HOME/bin/$name" ] && [ "$(readlink "$HOME/bin/$name")" != "$src" ]; then
+    printf '%s -> %s\n' "$name" "$(readlink "$HOME/bin/$name")" >> "$BACKUP"
+    FOUND=1
+fi
 if [ "$FOUND" = 1 ]; then
     echo "   backed up old symlinks: $BACKUP"
 else
@@ -312,7 +311,7 @@ fi
 say "Verification"
 FAIL=0
 WARN=0
-for cmd in pdf-auto pdf-combine pdf-workflow reprocess-raw ocrmypdf qpdf gs img2pdf tesseract pdfinfo pdftotext; do
+for cmd in reprocess-raw ocrmypdf qpdf gs tesseract pdfinfo pdftotext; do
     if command -v "$cmd" >/dev/null 2>&1; then
         ok "$cmd"
     else

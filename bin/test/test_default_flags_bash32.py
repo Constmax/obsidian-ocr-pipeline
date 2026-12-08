@@ -1,9 +1,9 @@
-"""Behavioral test: Stage-1 CLIs run without optional OCR flags on bash 3.2.
+"""Behavioral test: reprocess-raw runs without optional flags on bash 3.2.
 
 macOS /bin/bash is 3.2, where "${arr[@]}" on an empty array counts as unbound
-under `set -u` and aborts the script. pdf-combine built its OCR arguments from
-such an array, so every run without --force-ocr died before
-OCR: the default path of `reprocess-raw --output` and of the Obsidian
+under `set -u` and aborts the script. The OCR arguments were once built from
+such an array, so every run without --force-ocr died
+before OCR: the default path of `reprocess-raw --output` and of the Obsidian
 OCR text layer action. Bash 4.4 and later accept the expansion, so this test
 detects the bug only where /bin/bash is 3.2 (macOS); elsewhere it still checks
 that the default path reaches OCR.
@@ -34,23 +34,18 @@ def _stub(stub_dir, name, body):
     return path
 
 
-@pytest.mark.parametrize("script", ["pdf-combine.sh", "pdf-workflow.sh"])
-def test_cli_without_optional_flags_reaches_ocr(tmp_path, script):
+def test_cli_without_optional_flags_reaches_ocr(tmp_path):
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     log = tmp_path / "calls.log"
     # The Apple Vision plugin probe fails; every real OCR call is logged.
     _stub(stubs, "ocrmypdf", f'[ "$1" = "--plugin" ] && exit 1\necho "ocrmypdf $*" >> "{log}"\nexit 1\n')
-    _stub(stubs, "qpdf", "echo 1\n")
+    _stub(stubs, "qpdf", "exit 0\n")
     # OCRmyPDF needs tesseract with every engine; runs check for it (#217).
     _stub(stubs, "tesseract", "exit 0\n")
-    # fix_mediabox reads the per-page sizes; an A4 page needs no Ghostscript.
-    _stub(stubs, "pdfinfo", 'printf "Pages: 1\\nPage    1 size: 595 x 842 pts (A4)\\n"\n')
-    # gs_downscale runs gs unguarded: like the real one, write -sOutputFile.
-    _stub(stubs, "gs", 'for a in "$@"; do case "$a" in -sOutputFile=*) out="${a#-sOutputFile=}" ;; esac; done\n'
-                       'cp "${@: -1}" "$out"\n')
-    for tool in ("pdftotext", "img2pdf"):
-        _stub(stubs, tool, "exit 1\n")
+    _stub(stubs, "pdfinfo", 'printf "Pages: 1\\n"\n')
+    _stub(stubs, "gs", "exit 0\n")
+    _stub(stubs, "pdftotext", "exit 1\n")
     _stub(stubs, "python3", "exit 1\n")
     # `sysctl -n hw.memsize` exists only on macOS. 8 GB.
     _stub(stubs, "sysctl", "echo 8589934592\n")
@@ -65,7 +60,7 @@ def test_cli_without_optional_flags_reaches_ocr(tmp_path, script):
     )
 
     result = subprocess.run(
-        [BASH, str(BIN / script), str(work), "out"],
+        [BASH, str(BIN / "reprocess-raw.sh"), str(work / "in.pdf")],
         env=env, capture_output=True, text=True, timeout=30,
     )
     output = result.stdout + result.stderr

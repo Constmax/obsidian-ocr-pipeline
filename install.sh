@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Component of setup.sh: symlinks Stage 1 CLIs to ~/bin and checks
+# Component of setup.sh: symlinks the Stage 1 CLI (reprocess-raw) to ~/bin and checks
 # dependencies. Does not install anything by itself — use ./setup.sh
 # in repo root for full setup.
 # Idempotent — running multiple times is harmless.
@@ -12,43 +12,40 @@ BIN_DIR="${BIN_DIR:-$HOME/bin}"
 mkdir -p "$BIN_DIR"
 
 echo "== Symlinks to $BIN_DIR"
-for name in pdf-auto pdf-combine pdf-workflow reprocess-raw; do
-    src="$REPO/bin/$name.sh"
-    dst="$BIN_DIR/$name"
-    [ -f "$src" ] || { echo "   !! missing: $src"; exit 1; }
-    chmod +x "$src"
-    if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ]; then
-        echo "   already linked: $name"
-    else
-        [ -e "$dst" ] && echo "   replacing existing: $dst"
-        ln -sf "$src" "$dst"
-        echo "   linked:           $name"
+name=reprocess-raw
+src="$REPO/bin/$name.sh"
+dst="$BIN_DIR/$name"
+[ -f "$src" ] || { echo "   !! missing: $src"; exit 1; }
+chmod +x "$src"
+if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ]; then
+    echo "   already linked: $name"
+else
+    [ -e "$dst" ] && echo "   replacing existing: $dst"
+    ln -sf "$src" "$dst"
+    echo "   linked:           $name"
+fi
+
+# Links this repository once set that now point at a missing file: Stage 2
+# (pdf2md, archived at the git tag pdf2md-archiv) and the shell-only Stage-1
+# commands removed in #276.
+for name in pdf2md pdf-auto pdf-combine pdf-workflow; do
+    case "$name" in pdf2md) old="$REPO/bin/pdf2md" ;; *) old="$REPO/bin/$name.sh" ;; esac
+    if [ -L "$BIN_DIR/$name" ] && [ "$(readlink "$BIN_DIR/$name")" = "$old" ]; then
+        rm -f "$BIN_DIR/$name"
+        echo "   removed:          $name (no longer part of this repository)"
     fi
 done
-
-# Stage 2 (pdf2md) is archived at the git tag pdf2md-archiv: a link this
-# repository once set now points at a missing file.
-if [ -L "$BIN_DIR/pdf2md" ] && [ "$(readlink "$BIN_DIR/pdf2md")" = "$REPO/bin/pdf2md" ]; then
-    rm -f "$BIN_DIR/pdf2md"
-    echo "   removed:          pdf2md (archived, tag pdf2md-archiv)"
-fi
 
 echo
 echo "== Dependencies"
 MISSING=()
-for cmd in ocrmypdf qpdf gs img2pdf tesseract pdfinfo pdftotext; do
+for cmd in ocrmypdf qpdf gs tesseract pdfinfo pdftotext; do
     if command -v "$cmd" >/dev/null 2>&1; then
         echo "   ok      $cmd"
     else
         echo "   MISSING $cmd"
         MISSING+=("$cmd")
     fi
-done
-
-echo
-echo "== Optional (better compression / cleaning)"
-for cmd in pngquant jbig2 unpaper; do
-    command -v "$cmd" >/dev/null 2>&1 && echo "   ok      $cmd" || echo "   missing $cmd"
 done
 
 echo

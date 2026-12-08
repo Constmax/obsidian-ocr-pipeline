@@ -1,31 +1,32 @@
 # bin/AGENTS.md
 
-Stage 1: searchable PDFs via ocrmypdf. Before changing anything here, read
-`skill/SKILL.md`: it holds hard-earned quirks (leptonica rewriting `/tmp`
-paths on macOS).
+Stage 1: `reprocess-raw` adds a text layer to a PDF via ocrmypdf.
+
+Quirk: never hand tesseract a path under `/tmp` on macOS. Leptonica's
+`genPathname()` rewrites it to `$TMPDIR` on purpose, so the file is "not
+found" while tesseract still exits 0. Use `mktemp -d`.
 
 ## Plugin path
 
 The plugin's "Add OCR text layer" runs `reprocess-raw --in-place
 --keep-original <path>` (`plugin/src/cli.ts`, `addTextLayer`) with the
 engine the user chose (`plugin/src/ocr-settings.ts`), or `reprocess-raw
---output <copy> --text-only` when the setting Save result asks for a copy.
-`--in-place` and `--text-only` pass
-`pdf-combine --text-only`: no `fix_mediabox`, no `gs_downscale`, no rotation or deskew,
-`--optimize 0` (#180). Every reprocess-raw run also passes
-`--min-average-chars 1`: its B5 gate checks every page, so the quality
-gate's average of 200 no longer fails slide decks (#218). `auto` (the plugin default) uses
-PaddleOCR fast when it is ready (#198). A change reaches the user only through
-these flags and the engines; the `--dpi` and `--force-ocr` paths are
-shell-only.
+--output <copy> --text-only` when the setting Save result asks for a copy
+(`--text-only` changes nothing: every run adds a text layer only). No
+MediaBox fix, downscaling, rotation or deskew, `--optimize 0` (#180).
+The quality gate's average floor is 1 character per page: the B5 gate
+checks every page, so slide decks pass (#218). `auto` (the plugin
+default) uses PaddleOCR fast when it is ready (#198). The shell-only
+commands and the steps only they ran were removed in #276; the plugin is
+the only caller.
 
 ## Pipeline
 
-- `pdf-lib.sh` holds the shared library; `pdf-auto`, `pdf-combine`,
-  `pdf-workflow` and `reprocess-raw` only find and group inputs.
-- The merge → MediaBox fix → downscale → OCR / quality gate → publish
-  sequence exists once, in `run_pdf_pipeline`. Change the
-  sequence there and pin it in `bin/test/test_pipeline.py`.
+- `reprocess-raw.sh` checks the source and destination, runs
+  `ocr_text_layer` from `pdf-lib.sh` on a copy, then checks page count and
+  B5 and replaces or publishes. Pin a change in `bin/test/test_pipeline.py`
+  (OCR step, fallback chains in `test_engine_matrix.py`) or
+  `bin/test/test_reprocess_raw_output.py` (modes, publication).
 - `--engine auto|apple|tesseract|paddle` is resolved once by `resolve_engine`
   into `RESOLVED_ENGINE`; OCR arguments and the fallback matrix derive from
   that one value.
@@ -33,9 +34,7 @@ shell-only.
   exists because of `docs/BUGREPORT-2026-07-06-split-merge.md`.
 - `bin/test` holds behavioral tests with stubbed tools on `PATH`; only
   `test_hocr_text_layer_order.py`, `test_existing_text_layer.py` and
-  `test_appleocr_no_boxes.py` (macOS) run the pinned ocrmypdf, and
-  `test_downscale.py` the real Ghostscript and `test_mediabox.py` the real
-  Ghostscript, qpdf and pdfinfo (slow, skipped without them).
+  `test_appleocr_no_boxes.py` (macOS) run the pinned ocrmypdf.
 
 ## Pinned toolchain
 
