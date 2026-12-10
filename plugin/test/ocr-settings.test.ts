@@ -14,7 +14,12 @@ import {
 	withSaveResult,
 } from "../src/ocr-settings.ts";
 
-const OUTPUT_DEFAULTS = { replaceOriginal: true, copyLocation: "beside", copyFolder: "OCR copies" } as const;
+const OUTPUT_DEFAULTS = {
+	replaceOriginal: true,
+	copyLocation: "beside",
+	copyFolder: "OCR copies",
+	scanAsPattern: false,
+} as const;
 
 test("defaults: automatic engine, the original is replaced; a copy would go next to it", () => {
 	assert.deepEqual(DEFAULT_OCR_SETTINGS, { ocrEngine: "auto", ...OUTPUT_DEFAULTS });
@@ -27,7 +32,13 @@ test("saved values survive a reload through data.json", () => {
 		assert.deepEqual(parseOcrSettings(reloaded), { ocrEngine, ...OUTPUT_DEFAULTS });
 	}
 	for (const copyLocation of COPY_LOCATIONS) {
-		const saved = { ocrEngine: "apple", replaceOriginal: false, copyLocation, copyFolder: "Scans/OCR" };
+		const saved = {
+			ocrEngine: "apple",
+			replaceOriginal: false,
+			copyLocation,
+			copyFolder: "Scans/OCR",
+			scanAsPattern: true,
+		};
 		const reloaded = JSON.parse(JSON.stringify(saved)) as unknown;
 		assert.deepEqual(parseOcrSettings(reloaded), saved);
 	}
@@ -70,7 +81,7 @@ test("only the OCR fields are returned; settings removed in #180 drop out", () =
 		Object.keys(
 			parseOcrSettings({ ocrEngine: "apple", splitColumns: true, maxDpi: 300 }),
 		),
-		["ocrEngine", "replaceOriginal", "copyLocation", "copyFolder"],
+		["ocrEngine", "replaceOriginal", "copyLocation", "copyFolder", "scanAsPattern"],
 	);
 });
 
@@ -122,4 +133,11 @@ test("Save result maps replace, copy beside and copy folder onto the two fields"
 	assert.deepEqual(withSaveResult(base, "replace"), base);
 	assert.deepEqual(withSaveResult(base, "beside"), { ...base, replaceOriginal: false, copyLocation: "beside" });
 	assert.deepEqual(withSaveResult(base, "folder"), { ...base, replaceOriginal: false });
+});
+
+test("the PdfCraft repaint is on only for a saved true (#284)", () => {
+	assert.equal(parseOcrSettings({ scanAsPattern: true }).scanAsPattern, true);
+	for (const scanAsPattern of [false, "true", 1, null, undefined]) {
+		assert.equal(parseOcrSettings({ scanAsPattern }).scanAsPattern, false);
+	}
 });

@@ -700,3 +700,51 @@ def test_keep_original_needs_in_place(sb):
     assert result.returncode != 0
     assert "--keep-original needs --in-place" in result.output, result.output
     assert not sb.log.exists()
+
+
+# ── --scan-as-pattern: the scan is repainted for PdfCraft (#284) ──────────
+
+# Stands in for scan_as_pattern.py: marks the file it got, or fails.
+FAKE_REPAINT = '''
+import os, sys
+if os.environ.get("FAKE_REPAINT_EXIT", "0") != "0":
+    print("❌ Cannot repaint the scan as a pattern: broken")
+    sys.exit(int(os.environ["FAKE_REPAINT_EXIT"]))
+with open(sys.argv[1], "a") as f:
+    f.write("repainted")
+'''
+
+
+def _stub_repaint(sb):
+    (sb.script.parent / "scan_as_pattern.py").write_text(FAKE_REPAINT)
+
+
+@pytest.mark.parametrize("mode", ["--in-place", "--output"])
+def test_scan_as_pattern_repaints_the_published_result(sb, mode):
+    _stub_repaint(sb)
+    args = [mode] if mode == "--in-place" else [mode, sb.dest]
+
+    result = _run(sb, *args, "--scan-as-pattern")
+
+    assert result.returncode == 0, result.output
+    written = sb.source if mode == "--in-place" else sb.dest
+    assert written.read_text() == sb.result.read_text() + "repainted"
+
+
+def test_without_scan_as_pattern_nothing_is_repainted(sb):
+    _stub_repaint(sb)
+
+    result = _run(sb, "--in-place")
+
+    assert result.returncode == 0, result.output
+    assert sb.source.read_text() == sb.result.read_text()
+
+
+def test_a_failed_repaint_leaves_the_source_unchanged(sb):
+    _stub_repaint(sb)
+
+    result = _run(sb, "--in-place", "--scan-as-pattern", FAKE_REPAINT_EXIT="1")
+
+    assert result.returncode != 0
+    assert "❌ Cannot repaint" in result.output, result.output
+    _assert_clean(sb, ["casebook.pdf"])

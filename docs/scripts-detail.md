@@ -60,7 +60,7 @@ The column split and its retry were removed (#270): with PaddleOCR it cost words
 ## reprocess-raw
 
 ```bash
-reprocess-raw <pdf-file> [--output FILE | --in-place [--keep-original FILE]] [OCR options] [--min-chars N] [--allow-pages LIST]
+reprocess-raw <pdf-file> [--output FILE | --in-place [--keep-original FILE]] [OCR options] [--min-chars N] [--allow-pages LIST] [--scan-as-pattern]
 reprocess-raw --check-engine [--engine E] [--paddle-mode M]
 reprocess-raw --version
 ```
@@ -71,6 +71,8 @@ Adds a text layer to one PDF and keeps its pages. Workflow:
 2. **Check 1 — Page Count:** Output page count must match original exactly. Mismatch → original remains unchanged, result saved as `<name>_FAILED_pagecount.pdf` alongside source.
 3. **Check 2 — B5 Gate (`verify_pages.py`):** Every page must contain ≥ `--min-chars` characters (Default 50, via `pdftotext -raw`). A document-wide character average (as checked by standard quality gate) can mask a single textless page inside an otherwise healthy large document — which corrupted fourteen `raw/` files on 2026-07-06 (see `BUGREPORT-2026-07-06-split-merge.md`). Mismatch → original remains unchanged, result saved as `<name>_FAILED_pages.pdf`, affected pages reported individually.
 4. Only if both checks pass: the result replaces the source in one rename. It is copied to a hidden `.<name>.pdf.XXXXXX` file beside the source (a copy of the source first, so mode and attributes carry over) and renamed over it with `mv`, so the source is never a partial file. If the source no longer matches the copy OCR started from (it changed while OCR ran), it is left alone and the result goes to `<name>_FAILED_changed.pdf`. A symlinked source is resolved: the file it points to is replaced. A read-only or locked source (`chmod a-w`, Finder's *Locked*) is refused before OCR; one that becomes read-only during OCR is left alone and the result goes to `<name>_FAILED_readonly.pdf`.
+
+`--scan-as-pattern` runs `scan_as_pattern.py` on the result after both checks pass and before it is published (#284). It repaints every image the page content draws directly as a one-tile pattern fill whose matrix is the transformation in effect at the image, so the pixels stay and the page no longer draws an image object; images inside Form XObjects stay. PdfCraft selects the full-page scan on a click beside the text, but it does not pick patterns. Afterwards tools that look for images (`pdfimages`, image export, compression) no longer find the scan. A failed repaint is a failed run: the source stays unchanged (the legacy mode keeps `<name>_FAILED_pattern.pdf`). A second run on the result is refused anyway, because every page already has text.
 
 `--allow-pages "1,5-7"` exempts known cover or diagram pages lacking body text from Check 2. Without `pikepdf` available (Python dependency of `verify_pages.py`), the script aborts for safety rather than silently skipping B5 validation.
 

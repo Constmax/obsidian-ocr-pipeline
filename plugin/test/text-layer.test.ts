@@ -32,7 +32,13 @@ function result(overrides: Partial<TextLayerResult> = {}): TextLayerResult {
 class FakeHost implements TextLayerHost {
 	isDesktop = true;
 	notices: string[] = [];
-	ocr: OcrSettings = { ocrEngine: "tesseract", replaceOriginal: true, copyLocation: "beside", copyFolder: "OCR copies" };
+	ocr: OcrSettings = {
+		ocrEngine: "tesseract",
+		replaceOriginal: true,
+		copyLocation: "beside",
+		copyFolder: "OCR copies",
+		scanAsPattern: false,
+	};
 	offers: ExemptionOffer[] = [];
 	slots: string[] = [];
 	/** null: the slot cannot be created. */
@@ -407,4 +413,16 @@ test("mergePageLists keeps earlier exemptions and adds uncovered short pages", (
 	assert.equal(mergePageLists(undefined, [5, 1, 5]), "1,5");
 	assert.equal(mergePageLists("1,4-6", [5, 7, 1]), "1,4-6,7");
 	assert.equal(mergePageLists("2", []), "2");
+});
+
+test("with the PdfCraft setting on, both runs ask for the scan as a pattern (#284)", async () => {
+	for (const target of ["original", "copy"] as const) {
+		const host = new FakeHost();
+		host.ocr = { ...host.ocr, scanAsPattern: true };
+		const controller = new FakeController();
+		await runAddTextLayer(SOURCE, controller, host, target);
+
+		assert.equal(controller.requests.length, 1, target);
+		assert.equal(controller.requests[0]!.scanAsPattern, true, target);
+	}
 });

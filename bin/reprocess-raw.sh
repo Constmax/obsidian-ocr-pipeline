@@ -80,6 +80,9 @@ Options:
    --min-chars N        Minimum characters per page (Default: 50)
    --allow-pages LIST   Exempt pages from check 2, e.g. "1,5-7"
                         (known cover/diagram pages without body text)
+   --scan-as-pattern    Repaint the page images as pattern fills after the
+                        checks, so PdfCraft does not select the whole page
+                        on a click beside the text (#284)
 
 --check-engine reports whether a run with this engine would start here and
 exits: 0 usable, 4 not usable (reason on stderr). No file is read or written.
@@ -111,6 +114,7 @@ ALLOW_PAGES=""
 DEST_ARG=""
 IN_PLACE=""
 KEEP_ORIGINAL=""
+SCAN_AS_PATTERN=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --min-chars)
@@ -132,6 +136,8 @@ while [ $# -gt 0 ]; do
             IN_PLACE=1; shift ;;
         --text-only)
             shift ;;
+        --scan-as-pattern)
+            SCAN_AS_PATTERN=1; shift ;;
         --keep-original)
             require_option_value "$@"
             KEEP_ORIGINAL="$2"; shift 2 ;;
@@ -358,6 +364,10 @@ if ! "$PYTHON_BIN" "$SCRIPT_DIR/verify_pages.py" "${VERIFY_ARGS[@]}"; then
         echo "   Provide --allow-pages for known pages without body text"
     fi
     reject_result pages
+fi
+
+if [ -n "$SCAN_AS_PATTERN" ] && ! "$PYTHON_BIN" "$SCRIPT_DIR/scan_as_pattern.py" "$OUT"; then
+    reject_result pattern
 fi
 
 if [ -n "$DEST" ]; then
