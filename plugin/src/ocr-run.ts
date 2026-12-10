@@ -61,6 +61,8 @@ export type TextLayerRequest = {
 	engine: OcrEngine;
 	/** Pages exempt from the B5 gate, e.g. "1,5-7". */
 	allowPages?: string;
+	/** `--scan-as-pattern` (#284). */
+	scanAsPattern?: boolean;
 } & (
 	| {
 			/** `--keep-original`: where the CLI leaves the replaced PDF for the trash. */
@@ -213,6 +215,7 @@ export class OcrRunController {
 					...(request.allowPages && request.allowPages.length > 0
 						? { allowPages: request.allowPages }
 						: {}),
+					...(request.scanAsPattern ? { scanAsPattern: true } : {}),
 					onChild: (child) => {
 						this.child = child;
 					},

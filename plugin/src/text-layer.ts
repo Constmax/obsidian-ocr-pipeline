@@ -176,7 +176,7 @@ export async function runAddTextLayer(
 		return;
 	}
 	try {
-		await run(source, controller, host, engine, keepOriginal, allowPages);
+		await run(source, controller, host, engine, settings, keepOriginal, allowPages);
 	} finally {
 		await host.releaseOriginalSlot(keepOriginal);
 	}
@@ -213,6 +213,7 @@ async function runCopy(
 		engine,
 		output,
 		...(allowPages ? { allowPages } : {}),
+		...(settings.scanAsPattern ? { scanAsPattern: true } : {}),
 	});
 	if (succeeded(result, source, controller, host, allowPages, "copy")) {
 		host.notify(
@@ -258,6 +259,7 @@ async function run(
 	controller: Pick<OcrRunController, "ensureIdle" | "runOcr">,
 	host: TextLayerHost,
 	engine: OcrEngine,
+	settings: OcrSettings,
 	keepOriginal: string,
 	allowPages: string | undefined,
 ): Promise<void> {
@@ -266,6 +268,7 @@ async function run(
 		engine,
 		keepOriginal,
 		...(allowPages ? { allowPages } : {}),
+		...(settings.scanAsPattern ? { scanAsPattern: true } : {}),
 	});
 	if (!succeeded(result, source, controller, host, allowPages, "original")) return;
 	host.notify(

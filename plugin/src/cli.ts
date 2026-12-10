@@ -34,6 +34,8 @@ export interface TextLayerOptions {
 	output?: string;
 	/** Pages exempt from the B5 gate, e.g. "1,5-7". */
 	allowPages?: string;
+	/** `--scan-as-pattern`: repaint the scan so PdfCraft does not select the whole page (#284). */
+	scanAsPattern?: boolean;
 	onChild?: (child: ChildProcess) => void;
 }
 
@@ -394,6 +396,7 @@ export function addTextLayer(
 	if (options.allowPages && options.allowPages.length > 0) {
 		args.push("--allow-pages", options.allowPages);
 	}
+	if (options.scanAsPattern) args.push("--scan-as-pattern");
 	const spawnOptions = {
 		cwd,
 		stdio: ["ignore", "pipe", "pipe"],

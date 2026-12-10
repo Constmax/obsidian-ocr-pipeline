@@ -131,6 +131,23 @@ export class SettingsTab extends PluginSettingTab {
 
 		group.addSetting((setting) => {
 			setting
+				.setName("Scan as pattern for PdfCraft")
+				.setDesc(
+					"PdfCraft selects the whole page when you click beside the text of a scan. " +
+						"On: new text layers repaint the scan as a pattern fill, which looks the " +
+						"same but is no longer an image, so PdfCraft selects only text. Other apps " +
+						"then cannot export or compress the scan as an image.",
+				)
+				.addToggle((t) =>
+					t.setValue(this.plugin.settings.scanAsPattern).onChange(async (value) => {
+						this.plugin.settings.scanAsPattern = value;
+						await this.plugin.saveSettings();
+					}),
+				);
+		});
+
+		group.addSetting((setting) => {
+			setting
 				.setName("Save result")
 				.setDesc(
 					"Replace the original keeps the PDF's path and links; the old file goes to " +

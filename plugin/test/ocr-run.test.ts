@@ -300,3 +300,15 @@ test("findCli: null when no candidate exists; resolveCli then falls back to ~/bi
 		"/opt/a/reprocess-raw",
 	);
 });
+
+test("runOcr: the pattern repaint reaches the CLI options only when asked for (#284)", async () => {
+	for (const scanAsPattern of [true, undefined]) {
+		const { ocrCalls, controller } = setup();
+		const running = controller.runOcr({ ...OCR_REQUEST, ...(scanAsPattern ? { scanAsPattern } : {}) });
+
+		const call = ocrCalls[0]!;
+		assert.equal(call.options.scanAsPattern, scanAsPattern);
+		call.finish(result());
+		await running;
+	}
+});

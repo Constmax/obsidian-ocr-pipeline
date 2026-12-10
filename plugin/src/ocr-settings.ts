@@ -23,6 +23,9 @@ export interface OcrSettings {
 	copyLocation: CopyLocation;
 	/** Vault path of the copy folder, used when `copyLocation` is `folder`. */
 	copyFolder: string;
+	/** `reprocess-raw --scan-as-pattern`: the scan is repainted as a pattern fill so
+	 *  PdfCraft does not select the whole page on a click beside the text (#284). */
+	scanAsPattern: boolean;
 }
 
 export const DEFAULT_COPY_FOLDER = "OCR copies";
@@ -32,6 +35,7 @@ export const DEFAULT_OCR_SETTINGS: OcrSettings = {
 	replaceOriginal: true,
 	copyLocation: "beside",
 	copyFolder: DEFAULT_COPY_FOLDER,
+	scanAsPattern: false,
 };
 
 /** Shown instead of the OCR controls where the action cannot run. */
@@ -83,6 +87,7 @@ export function parseOcrSettings(saved: unknown): OcrSettings {
 			? data.copyLocation
 			: DEFAULT_OCR_SETTINGS.copyLocation,
 		copyFolder: normalizeCopyFolder(data.copyFolder) ?? DEFAULT_COPY_FOLDER,
+		scanAsPattern: data.scanAsPattern === true,
 	};
 }
 

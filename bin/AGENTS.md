@@ -30,6 +30,10 @@ the only caller.
 - `--engine auto|apple|tesseract|paddle` is resolved once by `resolve_engine`
   into `RESOLVED_ENGINE`; OCR arguments and the fallback matrix derive from
   that one value.
+- `--scan-as-pattern` (plugin setting, off by default) runs
+  `scan_as_pattern.py` on the result after B5: page images become pattern
+  fills so PdfCraft does not select the whole page (#284). Pinned by
+  `test_scan_as_pattern.py` (real pikepdf and poppler, ocrmypdf job).
 - The B5 gate (per-page character floor, `verify_pages.py`)
   exists because of `docs/BUGREPORT-2026-07-06-split-merge.md`.
 - `bin/test` holds behavioral tests with stubbed tools on `PATH`; only

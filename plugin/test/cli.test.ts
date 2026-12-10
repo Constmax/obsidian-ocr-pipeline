@@ -477,3 +477,19 @@ test("engine check: output restarts the timeout, so a slow check that keeps writ
 	assert.equal(await promise, null);
 	assert.deepEqual(child.signals, []);
 });
+
+test("text layer: the PdfCraft setting adds --scan-as-pattern (#284)", async () => {
+	const calls: Array<{ command: string; args: string[]; options: unknown }> = [];
+	const child = new FakeChild();
+	const promise = addTextLayer(
+		"raw/case-01.pdf",
+		"/Users/test/bin/reprocess-raw",
+		"/vault",
+		spawnMock(calls, child),
+		{ scanAsPattern: true },
+	);
+
+	child.emit("close", 0);
+	await promise;
+	assert.deepEqual(calls[0]!.args, ["raw/case-01.pdf", "--in-place", "--scan-as-pattern"]);
+});

@@ -86,6 +86,12 @@ One tab, desktop only; Obsidian on mobile shows a desktop-only notice instead.
   then Apple Vision, then Tesseract (#198). `parseOcrSettings()` in
   `src/ocr-settings.ts` validates it on load: data from before this setting and
   an engine this version does not know fall back to Automatic.
+- **Scan as pattern for PdfCraft:** off by default. On: every run also passes
+  `--scan-as-pattern`, so the scan is repainted as a pattern fill (#284).
+  PdfCraft selects the whole page when a click beside the text lands on the
+  scan image; it does not pick a pattern, so only text gets selected. The page
+  looks the same, but other apps no longer see the scan as an image (no image
+  export or compression). Stored as `scanAsPattern`; anything but `true` is off.
 - **Save result:** Replace the original (default), Copy next to the original,
   or Copy into the copy folder. Stored as `replaceOriginal` (a non-boolean
   falls back to true) and `copyLocation` (`beside` or `folder`, unknown falls
